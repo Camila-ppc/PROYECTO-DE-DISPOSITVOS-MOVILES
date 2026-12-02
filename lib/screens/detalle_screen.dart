@@ -3,8 +3,12 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
 import '../models/puntos.dart';
+import '../models/tiempo.dart';
 import '../services/verificacion_service.dart';
-import '../widgets/foto.dart';
+import '../widgets/animados.dart';
+import '../widgets/estado_chip.dart';
+import '../widgets/item_imagen.dart';
+import '../widgets/tarjeta.dart';
 
 class DetalleScreen extends StatefulWidget {
   final Item item;
@@ -23,6 +27,7 @@ class _DetalleScreenState extends State<DetalleScreen> {
 
   Item get it => widget.item;
 
+  // ---------- lógica (la tuya, sin cambios) ----------
   Future<void> _reclamar() async {
     final ctrl = TextEditingController();
     final tienePregunta = it.pregunta != null && it.pregunta!.isNotEmpty;
@@ -78,41 +83,68 @@ class _DetalleScreenState extends State<DetalleScreen> {
             : '❌ Respuesta incorrecta')));
   }
 
+  // ---------- diseño ----------
   Widget _coincidencias() {
-    final esquema = Theme.of(context).colorScheme;
+    final cs = Theme.of(context).colorScheme;
     final filas = <Widget>[];
+    var n = 0;
     for (final c in it.coincidencias) {
       final otro = widget.todos.where((x) => x.id == c.itemId).firstOrNull;
       if (otro == null) continue;
-      filas.add(Card(
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: esquema.outlineVariant),
-        ),
-        child: ListTile(
+      filas.add(Entrada(
+        indice: n++,
+        child: Tarjeta(
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => DetalleScreen(item: otro, todos: widget.todos),
-            ),
+            rutaSuave(DetalleScreen(item: otro, todos: widget.todos)),
           ),
-          leading: CircleAvatar(
-            backgroundColor: esquema.tertiaryContainer,
-            child: Text('${c.puntaje}%',
-                style: TextStyle(
-                    fontSize: 12, color: esquema.onTertiaryContainer)),
-          ),
-          title: Text(otro.titulo),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              if (c.motivo.isNotEmpty) Text(c.motivo),
-              const SizedBox(height: 4),
-              LinearProgressIndicator(value: c.puntaje / 100),
+              ItemImagen(item: otro, width: 56, height: 56),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(otro.titulo,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                        Text('${c.puntaje}%',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: cs.primary)),
+                      ],
+                    ),
+                    if (c.motivo.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(c.motivo,
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: cs.onSurface.withAlpha(170))),
+                      ),
+                    const SizedBox(height: 6),
+                    TweenAnimationBuilder<double>(
+                      tween: Tween<double>(begin: 0, end: c.puntaje / 100),
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, __) => ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(value: v, minHeight: 6),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right),
             ],
           ),
-          trailing: const Icon(Icons.chevron_right),
         ),
       ));
     }
@@ -123,10 +155,13 @@ class _DetalleScreenState extends State<DetalleScreen> {
         const SizedBox(height: 16),
         Row(
           children: [
-            Icon(Icons.auto_awesome, size: 18, color: esquema.primary),
+            Icon(Icons.auto_awesome, size: 18, color: cs.primary),
             const SizedBox(width: 6),
             Text('Posibles coincidencias',
-                style: Theme.of(context).textTheme.titleMedium),
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 8),
@@ -137,68 +172,119 @@ class _DetalleScreenState extends State<DetalleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final f = it.fecha;
     return Scaffold(
       appBar: AppBar(title: Text(it.titulo)),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          if (it.fotoPath != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: Foto(path: it.fotoPath!, height: 220),
-            ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            children: [
-              Chip(label: Text(it.encontrado ? 'Encontrado' : 'Perdido')),
-              Chip(
-                avatar: Icon(iconoCategoria(it.categoria), size: 16),
-                label: Text(it.categoria),
-              ),
-              if (it.reclamado) const Chip(label: Text('Reclamado ✅')),
-            ],
+          Entrada(
+            child: ItemImagen(
+                item: it, width: double.infinity, height: 240, radius: 24),
           ),
-          const SizedBox(height: 8),
-          Text(it.descripcion),
-          if (it.textoOcr.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('Texto en la foto: ${it.textoOcr}',
-                style: Theme.of(context).textTheme.bodySmall),
-          ],
-          const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.place_outlined),
-            title: Text(it.lugar.isEmpty ? 'Sin lugar' : it.lugar),
-            subtitle: Text('${f.day}/${f.month}/${f.year}'),
-          ),
-          const SizedBox(height: 12),
-          if (it.encontrado && !it.reclamado)
-            FilledButton.icon(
-              onPressed: _verificando ? null : _reclamar,
-              icon: _verificando
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.verified_user),
-              label: Text(_verificando ? 'Verificando…' : 'Es mío, reclamar'),
-            ),
-          _coincidencias(),
-          const SizedBox(height: 24),
-          Center(
-            child: Column(
+          const SizedBox(height: 14),
+          Entrada(
+            indice: 1,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                const Text('QR del objeto'),
-                const SizedBox(height: 8),
-                QrImageView(
-                  data: '$qrPrefijoObjeto${it.id}',
-                  size: 160,
-                  backgroundColor: Colors.white,
+                EstadoChip(item: it),
+                Chip(
+                  avatar: Icon(iconoCategoria(it.categoria), size: 16),
+                  label: Text(it.categoria),
+                  visualDensity: VisualDensity.compact,
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Entrada(indice: 2, child: Text(it.descripcion)),
+          if (it.textoOcr.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Entrada(
+              indice: 2,
+              child: Tarjeta(
+                child: Row(
+                  children: [
+                    Icon(Icons.text_fields, color: cs.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text('Texto en la foto: ${it.textoOcr}',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Entrada(
+            indice: 3,
+            child: Tarjeta(
+              child: Column(
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.place_outlined),
+                    title: Text(it.lugar.isEmpty ? 'Sin lugar' : it.lugar),
+                    subtitle: const Text('Lugar'),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.schedule),
+                    title: Text('${f.day}/${f.month}/${f.year}'),
+                    subtitle: Text(tiempoRelativo(f)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (it.encontrado && !it.reclamado) ...[
+            const SizedBox(height: 6),
+            Entrada(
+              indice: 4,
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _verificando ? null : _reclamar,
+                  icon: _verificando
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.verified_user),
+                  label:
+                      Text(_verificando ? 'Verificando…' : 'Es mío, reclamar'),
+                ),
+              ),
+            ),
+          ],
+          _coincidencias(),
+          const SizedBox(height: 18),
+          Entrada(
+            indice: 5,
+            child: Center(
+              child: Column(
+                children: [
+                  Text('QR del objeto',
+                      style: TextStyle(color: cs.onSurface.withAlpha(170))),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: QrImageView(
+                      data: '$qrPrefijoObjeto${it.id}',
+                      size: 150,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
