@@ -2,7 +2,7 @@
 App móvil (Flutter) para reportar y encontrar objetos perdidos en la universidad, con IA.
 
 ## Qué hace
-- **Publicar** un objeto perdido o encontrado, con foto (cámara o galería) y lugar (se puede escanear el QR de un punto de entrega).
+- **Publicar** un objeto perdido o encontrado, con foto opcional de la cámara o la galería. El lugar se puede escribir en el reporte.
 - **OCR local (ML Kit, Android):** al elegir la foto se lee el texto (marca, nombre en un carnet, serie). Funciona sin internet.
 - **IA con Gemini (visión):** el botón "IA" manda la foto + el texto del OCR y rellena *qué es*, *descripción* y *categoría*.
 - **Coincidencias con IA:** al publicar, Gemini compara el objeto con los del tipo contrario ("perdí" vs "encontré") y muestra un porcentaje y el motivo. Si no hay IA, usa un cálculo local por palabras.

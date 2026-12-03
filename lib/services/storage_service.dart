@@ -41,7 +41,7 @@ class StorageService {
     }
   }
 
-  static Future<void> guardar(List<Item> items, List<Alerta> alertas) async {
+  static Future<bool> guardar(List<Item> items, List<Alerta> alertas) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final datos = {
@@ -52,9 +52,16 @@ class StorageService {
         ],
         'alertas': [for (final a in alertas) a.toJson()],
       };
-      await prefs.setString(_clave, jsonEncode(datos));
+      final texto = jsonEncode(datos);
+      try {
+        if (await prefs.setString(_clave, texto)) return true;
+      } catch (_) {
+        // SharedPreferences actualiza su caché antes de escribir.
+      }
+      await prefs.reload();
+      return false;
     } catch (_) {
-      // Si no se puede guardar, la app sigue funcionando en memoria.
+      return false;
     }
   }
 
@@ -62,16 +69,12 @@ class StorageService {
   static Future<String?> guardarFoto(XFile? foto) async {
     if (foto == null) return null;
     if (kIsWeb) return foto.path;
-    try {
-      final base = await getApplicationDocumentsDirectory();
-      final carpeta = Directory('${base.path}/fotos');
-      await carpeta.create(recursive: true);
-      final destino =
-          '${carpeta.path}/${DateTime.now().millisecondsSinceEpoch}.jpg';
-      await File(foto.path).copy(destino);
-      return destino;
-    } catch (_) {
-      return foto.path;
-    }
+    final base = await getApplicationDocumentsDirectory();
+    final carpeta = Directory('${base.path}/fotos');
+    await carpeta.create(recursive: true);
+    final destino =
+        '${carpeta.path}/${DateTime.now().microsecondsSinceEpoch}.jpg';
+    await File(foto.path).copy(destino);
+    return destino;
   }
 }

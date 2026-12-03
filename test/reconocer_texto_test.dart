@@ -20,7 +20,7 @@ void main() {
 
   Future<void> abrirGaleria(WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(home: ReconocerTextoScreen()));
-    await tester.tap(find.text('Seleccionar de la galería'));
+    await tester.tap(find.text('Elegir foto de la galería'));
     await tester.pumpAndSettle();
   }
 
@@ -42,12 +42,11 @@ void main() {
       throw PlatformException(code: 'camera_access_denied');
     });
     await tester.pumpWidget(const PerdidosApp());
-    await tester.tap(find.byTooltip('Reconocer texto'));
+    await tester.tap(find.text('Reconocer texto'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Tomar fotografía'));
+    await tester.tap(find.text('Tomar foto'));
     await tester.pumpAndSettle();
-    expect(
-        find.textContaining('Permite el acceso a la cámara'), findsOneWidget);
+    expect(find.textContaining('No hay acceso a la cámara'), findsOneWidget);
     expect(tester.widget<FilledButton>(botonReconocer).onPressed, isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
@@ -75,6 +74,7 @@ void main() {
     await tester.tap(botonReconocer);
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Leyendo texto de la foto…'), findsOneWidget);
 
     lectura.complete('Biblioteca UCB\nLa Paz');
     await tester.pumpAndSettle();
@@ -83,6 +83,7 @@ void main() {
     await tester.tap(find.text('Copiar texto'));
     await tester.pump();
     expect(textoCopiado, 'Biblioteca UCB\nLa Paz');
+    expect(find.text('Texto copiado.'), findsOneWidget);
   });
 
   testWidgets('avisa si la foto está vacía y permite reintentar si falla', (

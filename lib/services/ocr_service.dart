@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/material.dart' show TargetPlatform;
 import 'package:flutter/services.dart';
 
 /// Lee el texto de una foto con ML Kit (corre en el teléfono, sin internet).

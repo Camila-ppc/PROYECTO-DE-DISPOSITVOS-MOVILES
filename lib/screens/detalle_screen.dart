@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
-import '../models/puntos.dart';
 import '../models/tiempo.dart';
 import '../services/verificacion_service.dart';
 import '../widgets/animados.dart';
 import '../widgets/estado_chip.dart';
 import '../widgets/item_imagen.dart';
+import '../widgets/pista_coincidencia.dart';
 import '../widgets/tarjeta.dart';
 
 class DetalleScreen extends StatefulWidget {
@@ -36,6 +35,7 @@ class _DetalleScreenState extends State<DetalleScreen> {
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Verificar que es tuyo'),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -78,9 +78,8 @@ class _DetalleScreenState extends State<DetalleScreen> {
       if (ok) it.reclamado = true;
     });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok
-            ? '✅ Verificado, objeto reclamado'
-            : '❌ Respuesta incorrecta')));
+        content: Text(
+            ok ? '✅ Verificado, objeto reclamado' : '❌ Respuesta incorrecta')));
   }
 
   // ---------- diseño ----------
@@ -94,55 +93,19 @@ class _DetalleScreenState extends State<DetalleScreen> {
       filas.add(Entrada(
         indice: n++,
         child: Tarjeta(
-          onTap: () => Navigator.push(
-            context,
-            rutaSuave(DetalleScreen(item: otro, todos: widget.todos)),
-          ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ItemImagen(item: otro, width: 56, height: 56),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(otro.titulo,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                        ),
-                        Text('${c.puntaje}%',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: cs.primary)),
-                      ],
-                    ),
-                    if (c.motivo.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(c.motivo,
-                            style: TextStyle(
-                                fontSize: 12,
-                                color: cs.onSurface.withAlpha(170))),
-                      ),
-                    const SizedBox(height: 6),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(begin: 0, end: c.puntaje / 100),
-                      duration: const Duration(milliseconds: 900),
-                      curve: Curves.easeOutCubic,
-                      builder: (_, v, __) => ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: LinearProgressIndicator(value: v, minHeight: 6),
-                      ),
-                    ),
-                  ],
+              ReporteComparado(item: otro),
+              const SizedBox(height: 8),
+              PistaCoincidencia(coincidencia: c),
+              TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  rutaSuave(DetalleScreen(item: otro, todos: widget.todos)),
                 ),
+                child: const Text('Abrir reporte'),
               ),
-              const Icon(Icons.chevron_right),
             ],
           ),
         ),
@@ -157,11 +120,13 @@ class _DetalleScreenState extends State<DetalleScreen> {
           children: [
             Icon(Icons.auto_awesome, size: 18, color: cs.primary),
             const SizedBox(width: 6),
-            Text('Posibles coincidencias',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+            Expanded(
+              child: Text('Posibles coincidencias',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold)),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -262,31 +227,6 @@ class _DetalleScreenState extends State<DetalleScreen> {
             ),
           ],
           _coincidencias(),
-          const SizedBox(height: 18),
-          Entrada(
-            indice: 5,
-            child: Center(
-              child: Column(
-                children: [
-                  Text('QR del objeto',
-                      style: TextStyle(color: cs.onSurface.withAlpha(170))),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: QrImageView(
-                      data: '$qrPrefijoObjeto${it.id}',
-                      size: 150,
-                      backgroundColor: Colors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
