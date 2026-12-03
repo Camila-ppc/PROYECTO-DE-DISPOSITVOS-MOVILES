@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import '../models/alerta.dart';
 import '../models/categorias.dart';
@@ -6,19 +5,23 @@ import '../models/item.dart';
 import '../models/tiempo.dart';
 import '../services/busqueda_service.dart';
 import '../services/match_service.dart';
+import '../services/ocr_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animados.dart';
 import '../widgets/estado_chip.dart';
+import '../widgets/icono_destacado.dart';
 import '../widgets/item_imagen.dart';
+import '../widgets/pista_coincidencia.dart';
 import '../widgets/tarjeta.dart';
 import 'alertas_screen.dart';
 import 'coincidencias_screen.dart';
 import 'detalle_screen.dart';
 import 'perfil_screen.dart';
 import 'publish_screen.dart';
-import 'puntos_screen.dart';
 import 'reconocer_texto_screen.dart';
+
+enum _TipoReporte { todos, perdidos, encontrados }
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -30,12 +33,18 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final List<Item> _items = [];
   final List<Alerta> _alertas = [];
-  final TextEditingController _busquedaController = TextEditingController();
-  String _consulta = '';
-  String? _categoria; // null = todas
-  int _segmento = 0; // 0 todos, 1 perdidos, 2 encontrados
-  bool _buscando = false;
+  final _busquedaController = TextEditingController();
+  final _scrollInicio = ScrollController();
+  String? _categoria;
+  _TipoReporte _tipo = _TipoReporte.todos;
+  bool _cargando = true;
+  int _busquedasEnCurso = 0;
   int _tab = 0;
+  Future<bool> _guardadoPendiente = Future.value(true);
+
+  String get _consulta => _busquedaController.text.trim();
+  bool get _hayFiltros =>
+      _consulta.isNotEmpty || _categoria != null || _tipo != _TipoReporte.todos;
 
   @override
   void initState() {
@@ -46,58 +55,71 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _busquedaController.dispose();
+    _scrollInicio.dispose();
     super.dispose();
   }
-
-  // ---------------- lógica (la tuya, sin cambios) ----------------
 
   Future<void> _cargar() async {
     final datos = await StorageService.cargar();
     if (!mounted) return;
     setState(() {
-      _items
-        ..clear()
-        ..addAll(datos.items);
-      _alertas
-        ..clear()
-        ..addAll(datos.alertas);
+      _items.addAll(datos.items);
+      _alertas.addAll(datos.alertas);
+      _cargando = false;
     });
   }
 
-  Future<void> _guardar() => StorageService.guardar(_items, _alertas);
+  Future<bool> _guardar({Item? nuevo}) {
+    // Los avisos y una publicación nueva pueden guardarse al mismo tiempo.
+    // Cada escritura toma los datos después de que termina la anterior.
+    final guardado = _guardadoPendiente.then((_) async {
+      final ok = await StorageService.guardar(
+        [if (nuevo != null) nuevo, ..._items],
+        _alertas,
+      );
+      if (ok && nuevo != null && mounted) {
+        setState(() => _items.insert(0, nuevo));
+      }
+      return ok;
+    });
+    _guardadoPendiente = guardado;
+    return guardado;
+  }
 
   Item? _buscarItem(String id) => _items.where((i) => i.id == id).firstOrNull;
 
   Future<void> _publicar() async {
+    FocusScope.of(context).unfocus();
     final nuevo = await Navigator.push<Item>(
       context,
-      rutaSuave<Item>(const PublishScreen()),
+      rutaSuave<Item>(
+          PublishScreen(onGuardar: (item) => _guardar(nuevo: item))),
     );
     if (nuevo == null || !mounted) return;
-    setState(() => _items.insert(0, nuevo));
-    await _guardar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Reporte publicado.')),
+    );
     await _buscarCoincidencias(nuevo);
   }
 
-  /// La IA compara el objeto nuevo con los del tipo contrario.
   Future<void> _buscarCoincidencias(Item nuevo) async {
-    setState(() => _buscando = true);
+    setState(() => _busquedasEnCurso++);
     List<Coincidencia> lista;
     try {
-      lista = await MatchService.buscar(nuevo, _items);
+      lista = await MatchService.buscar(nuevo, List.of(_items));
     } catch (_) {
       lista = [];
     }
     if (!mounted) return;
 
+    lista =
+        lista.where((c) => _buscarItem(c.itemId)?.reclamado == false).toList();
     final mejor = lista.isEmpty ? null : _buscarItem(lista.first.itemId);
     setState(() {
-      _buscando = false;
+      _busquedasEnCurso--;
       nuevo.coincidencias = lista;
-      // La coincidencia también se guarda del otro lado.
       for (final c in lista) {
-        final otro = _buscarItem(c.itemId);
-        if (otro == null) continue;
+        final otro = _buscarItem(c.itemId)!;
         otro.coincidencias = [
           ...otro.coincidencias.where((x) => x.itemId != nuevo.id),
           Coincidencia(itemId: nuevo.id, puntaje: c.puntaje, motivo: c.motivo),
@@ -115,20 +137,33 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     });
+    if (mejor == null) return;
     await _guardar();
-    if (mejor != null) await _mostrarCoincidencia(mejor, lista.first);
+    if (!mounted || _tab != 0 || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    await _mostrarCoincidencia(nuevo, mejor, lista.first);
   }
 
-  Future<void> _mostrarCoincidencia(Item otro, Coincidencia c) async {
-    if (!mounted) return;
+  Future<void> _mostrarCoincidencia(
+      Item nuevo, Item otro, Coincidencia c) async {
+    final perdido = nuevo.encontrado ? otro : nuevo;
+    final encontrado = nuevo.encontrado ? nuevo : otro;
     final ver = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        icon: const Icon(Icons.auto_awesome),
-        title: const Text('¡Posible coincidencia!'),
-        content: Text(
-          '"${otro.titulo}" · ${c.puntaje}% de coincidencia'
-          '${c.motivo.isEmpty ? '' : '\n${c.motivo}'}',
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Posible coincidencia'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ReporteComparado(item: perdido),
+            const SizedBox(height: 12),
+            ReporteComparado(item: encontrado),
+            const SizedBox(height: 16),
+            PistaCoincidencia(coincidencia: c),
+          ],
         ),
         actions: [
           TextButton(
@@ -137,12 +172,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Ver'),
+            child: Text(otro.encontrado ? 'Abrir encontrado' : 'Abrir perdido'),
           ),
         ],
       ),
     );
-    if (ver == true) await _abrirDetalle(otro);
+    if (mounted && ver == true) await _abrirDetalle(otro);
   }
 
   Future<void> _abrirDetalle(Item it) async {
@@ -151,7 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
       rutaSuave(DetalleScreen(item: it, todos: _items)),
     );
     if (!mounted) return;
-    setState(() {}); // por si lo reclamaron
+    setState(() {});
     await _guardar();
   }
 
@@ -171,309 +206,229 @@ class _HomeScreenState extends State<HomeScreen> {
     await _guardar();
   }
 
-  // ---------------- diseño ----------------
-
-  String _saludo() {
-    final h = DateTime.now().hour;
-    if (h < 12) return 'Buenos días';
-    if (h < 19) return 'Buenas tardes';
-    return 'Buenas noches';
+  void _limpiarFiltros() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busquedaController.clear();
+      _tipo = _TipoReporte.todos;
+      _categoria = null;
+    });
+    if (_scrollInicio.hasClients) _scrollInicio.jumpTo(0);
   }
 
-  Widget _stat(String label, int valor) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-        decoration: BoxDecoration(
-          color: Colors.white.withAlpha(30),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(
-          children: [
-            ContadorAnimado(
-              valor: valor,
-              style: const TextStyle(
-                  color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
-            ),
-            Text(label,
-                style: const TextStyle(color: Colors.white70, fontSize: 11)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _cabecera(int coincidencias) {
-    final perdidos = _items.where((i) => !i.encontrado && !i.reclamado).length;
-    final encontrados = _items.where((i) => i.encontrado && !i.reclamado).length;
-    final reclamados = _items.where((i) => i.reclamado).length;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [ucbAzul, ucbAzulOscuro],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-              color: ucbAzul.withAlpha(80),
-              blurRadius: 20,
-              offset: const Offset(0, 10)),
-        ],
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
+  Future<void> _elegirCategoria() async {
+    FocusScope.of(context).unfocus();
+    final seleccion = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Filtrar por categoría'),
         children: [
-          Positioned(
-            right: -10,
-            top: -10,
-            child: Icon(Icons.travel_explore,
-                size: 110, color: Colors.white.withAlpha(25)),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${_saludo()} 👋',
-                  style: const TextStyle(color: Colors.white70, fontSize: 14)),
-              const SizedBox(height: 4),
-              const Text('¿Perdiste o encontraste algo?',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  _stat('Perdidos', perdidos),
-                  const SizedBox(width: 8),
-                  _stat('Encontrados', encontrados),
-                  const SizedBox(width: 8),
-                  _stat('Reclamados', reclamados),
-                ],
+          for (final categoria in ['', ...categorias])
+            SimpleDialogOption(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              onPressed: () => Navigator.pop(context, categoria),
+              child: Text(
+                categoria.isEmpty ? 'Todas las categorías' : categoria,
+                style: (categoria.isEmpty ? null : categoria) == _categoria
+                    ? const TextStyle(fontWeight: FontWeight.bold)
+                    : null,
               ),
-              if (coincidencias > 0) ...[
-                const SizedBox(height: 16),
-                Material(
-                  color: ucbDorado,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => setState(() => _tab = 1),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.auto_awesome,
-                              color: textoSobreDorado),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              coincidencias == 1
-                                  ? '1 posible coincidencia detectada'
-                                  : '$coincidencias posibles coincidencias detectadas',
-                              style: const TextStyle(
-                                  color: textoSobreDorado,
-                                  fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right,
-                              color: textoSobreDorado),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+            ),
         ],
       ),
     );
+    if (!mounted || seleccion == null) return;
+    setState(() => _categoria = seleccion.isEmpty ? null : seleccion);
   }
 
   Widget _barraSuperior() {
     final sinLeer = _alertas.where((a) => !a.leida).length;
     return Row(
       children: [
-        const Expanded(
-          child: Text('UCB Perdidos',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-        ),
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-          IconButton(
-            tooltip: 'Reconocer texto',
-            icon: const Icon(Icons.text_fields),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const ReconocerTextoScreen()),
-            ),
+        Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: ucbDorado,
+            borderRadius: BorderRadius.circular(13),
           ),
+          child: const Icon(Icons.travel_explore,
+              size: 23, color: textoSobreDorado),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text('UCB Perdidos',
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    )),
+          ),
+        ),
+        const SizedBox(width: 6),
         IconButton(
           tooltip: 'Avisos',
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.white.withAlpha(24),
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white60,
+          ),
           icon: Badge(
             isLabelVisible: sinLeer > 0,
             label: Text('$sinLeer'),
             child: const Icon(Icons.notifications_outlined),
           ),
-          onPressed: _abrirAlertas,
+          onPressed: _cargando ? null : _abrirAlertas,
         ),
       ],
     );
   }
 
-  Widget _chips() {
-    final nombres = <String?>[null, ...categorias];
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: nombres.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final n = nombres[i];
-          final sel = _categoria == n;
-          return ChoiceChip(
-            label: Text(n ?? 'Todas'),
-            avatar: n == null
-                ? null
-                : Icon(iconoCategoria(n),
-                    size: 18, color: sel ? textoSobreDorado : null),
-            selected: sel,
-            showCheckmark: false,
-            selectedColor: ucbDorado,
-            labelStyle: TextStyle(
-              color: sel ? textoSobreDorado : null,
-              fontWeight: sel ? FontWeight.bold : FontWeight.normal,
+  Widget _cabecera() {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [ucbAzul, ucbAzulOscuro],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: ucbAzulOscuro.withAlpha(40),
+            offset: const Offset(0, 5),
+            blurRadius: 12,
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: -96,
+            right: -45,
+            child: Container(
+              width: 210,
+              height: 210,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border:
+                    Border.all(color: Colors.white.withAlpha(24), width: 22),
+              ),
             ),
-            onSelected: (_) => setState(() => _categoria = n),
-          );
-        },
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              children: [
+                _barraSuperior(),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _busquedaController,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => FocusScope.of(context).unfocus(),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    labelText: 'Buscar un objeto',
+                    hintText: 'Nombre, descripción o lugar',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _busquedaController.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Borrar búsqueda',
+                            icon: const Icon(Icons.clear),
+                            onPressed: () =>
+                                setState(_busquedaController.clear),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _recientes(List<Item> recientes) {
-    return SizedBox(
-      height: 168,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: recientes.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
-        itemBuilder: (_, i) {
-          final it = recientes[i];
-          return Entrada(
-            indice: i,
-            child: GestureDetector(
-              onTap: () => _abrirDetalle(it),
-              child: SizedBox(
-                width: 130,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ItemImagen(item: it, width: 130, height: 100, radius: 16),
-                    const SizedBox(height: 6),
-                    Text(it.titulo,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    Text(tiempoRelativo(it.fecha),
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurface
-                                .withAlpha(150))),
-                  ],
-                ),
+  Widget _filtros() {
+    const etiquetas = ['Todos', 'Perdidos', 'Encontrados'];
+    const iconos = [Icons.list, Icons.search, Icons.inventory_2_outlined];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final tipo in _TipoReporte.values)
+              ChoiceChip(
+                avatar: Icon(iconos[tipo.index],
+                    size: 18, color: _tipo == tipo ? textoSobreDorado : null),
+                label: Text(etiquetas[tipo.index]),
+                selected: _tipo == tipo,
+                showCheckmark: false,
+                selectedColor: ucbDorado,
+                labelStyle:
+                    TextStyle(color: _tipo == tipo ? textoSobreDorado : null),
+                onSelected: (_) => setState(() => _tipo = tipo),
               ),
-            ),
-          );
-        },
-      ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        OutlinedButton.icon(
+          onPressed: _elegirCategoria,
+          icon: const Icon(Icons.filter_list),
+          label: Text(_categoria ?? 'Todas las categorías'),
+        ),
+      ],
     );
   }
 
   Widget _tarjeta(Item it, int i) {
-    final c = Theme.of(context).colorScheme;
+    final tema = Theme.of(context);
+    final colorSecundario = tema.colorScheme.onSurfaceVariant;
     return Entrada(
       key: ValueKey(it.id),
       indice: i,
       child: Tarjeta(
         onTap: () => _abrirDetalle(it),
-        padding: const EdgeInsets.all(10),
         child: Row(
           children: [
-            ItemImagen(item: it, width: 72, height: 72),
+            ItemImagen(item: it, width: 72, height: 72, radius: 16),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  EstadoChip(item: it),
+                  const SizedBox(height: 4),
                   Text(it.titulo,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 16)),
+                      style: tema.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  if (it.lugar.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(it.lugar, style: TextStyle(color: colorSecundario)),
+                  ],
                   const SizedBox(height: 2),
-                  Row(
-                    children: [
-                      Icon(iconoCategoria(it.categoria),
-                          size: 14, color: c.primary),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          it.lugar.isEmpty
-                              ? it.categoria
-                              : '${it.categoria} · ${it.lugar}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              fontSize: 13, color: c.onSurface.withAlpha(170)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      EstadoChip(item: it),
-                      const SizedBox(width: 8),
-                      Text(tiempoRelativo(it.fecha),
-                          style: TextStyle(
-                              fontSize: 12, color: c.onSurface.withAlpha(150))),
-                    ],
-                  ),
-                  if (it.coincidencias.isNotEmpty && !it.reclamado) ...[
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: ucbDorado.withAlpha(70),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.auto_awesome, size: 14),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${it.coincidencias.length} posible'
-                            '${it.coincidencias.length == 1 ? '' : 's'} '
-                            'coincidencia${it.coincidencias.length == 1 ? '' : 's'}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ],
+                  Text('${it.categoria} · ${tiempoRelativo(it.fecha)}',
+                      style: tema.textTheme.bodySmall
+                          ?.copyWith(color: colorSecundario)),
+                  if (it.coincidencias.isNotEmpty && !it.reclamado)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        it.coincidencias.length == 1
+                            ? '1 posible coincidencia'
+                            : '${it.coincidencias.length} posibles coincidencias',
+                        style: tema.textTheme.labelMedium
+                            ?.copyWith(color: tema.colorScheme.primary),
                       ),
                     ),
-                  ],
                 ],
               ),
             ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right, color: colorSecundario, size: 20),
           ],
         ),
       ),
@@ -481,100 +436,120 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _vacio() {
-    final c = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 40),
+    final tema = Theme.of(context);
+    return Tarjeta(
+      padding: const EdgeInsets.all(20),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.search_off, size: 56, color: c.primary.withAlpha(120)),
-          const SizedBox(height: 8),
-          Text(
-            _items.isEmpty
-                ? 'Todavía no hay reportes 👀\nPublicá lo que perdiste o encontraste.'
-                : 'No hay reportes con ese filtro 👀',
-            textAlign: TextAlign.center,
+          IconoDestacado(
+              _hayFiltros ? Icons.search_off : Icons.inventory_2_outlined),
+          const SizedBox(height: 10),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _hayFiltros ? 'No hay resultados' : 'Todavía no hay reportes',
+              style: tema.textTheme.titleMedium,
+            ),
           ),
+          const SizedBox(height: 4),
+          Text(
+            _hayFiltros
+                ? 'Ningún reporte coincide con la búsqueda y los filtros actuales.'
+                : 'Publicá el primer reporte de un objeto perdido o encontrado.',
+          ),
+          if (_hayFiltros) ...[
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: _limpiarFiltros,
+              child: const Text('Limpiar filtros'),
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _inicio(int coincidencias) {
-    final titulo = Theme.of(context)
-        .textTheme
-        .titleMedium
-        ?.copyWith(fontWeight: FontWeight.bold);
-
-    final base = _items.where((i) {
-      if (_segmento == 1) return !i.encontrado;
-      if (_segmento == 2) return i.encontrado;
-      return true;
-    }).toList();
+    final base = _items.where((i) => switch (_tipo) {
+          _TipoReporte.todos => true,
+          _TipoReporte.perdidos => !i.encontrado,
+          _TipoReporte.encontrados => i.encontrado,
+        });
     final lista =
-        BusquedaService.buscar(base, _consulta, categoria: _categoria);
-    final recientes =
-        _items.where((i) => i.encontrado && !i.reclamado).take(8).toList();
-
+        BusquedaService.buscar(base.toList(), _consulta, categoria: _categoria);
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
-        children: [
-          _barraSuperior(),
-          SizedBox(
-            height: 6,
-            child: _buscando
-                ? const LinearProgressIndicator(
-                    semanticsLabel: 'Buscando coincidencias con IA')
-                : null,
-          ),
-          const SizedBox(height: 6),
-          Entrada(child: _cabecera(coincidencias)),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _busquedaController,
-            onChanged: (texto) => setState(() => _consulta = texto),
-            decoration: InputDecoration(
-              hintText: 'Buscar por objeto, descripción o lugar',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _consulta.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Limpiar búsqueda',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        _busquedaController.clear();
-                        setState(() => _consulta = '');
-                      },
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: anchoContenido),
+          child: ListView(
+            controller: _scrollInicio,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            children: [
+              _cabecera(),
+              const SizedBox(height: 12),
+              _filtros(),
+              if (OcrService.disponible || coincidencias > 0)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    if (OcrService.disponible)
+                      TextButton.icon(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const ReconocerTextoScreen()),
+                        ),
+                        icon: const Icon(Icons.text_fields),
+                        label: const Text('Reconocer texto'),
+                      ),
+                    if (coincidencias > 0)
+                      TextButton.icon(
+                        onPressed: () => setState(() => _tab = 1),
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: Text(coincidencias == 1
+                            ? 'Revisar 1 coincidencia'
+                            : 'Revisar $coincidencias coincidencias'),
+                      ),
+                  ],
+                ),
+              if (_busquedasEnCurso > 0) ...[
+                const SizedBox(height: 6),
+                const LinearProgressIndicator(
+                    semanticsLabel: 'Buscando coincidencias'),
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  Text(_hayFiltros ? 'Resultados' : 'Reportes',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  if (!_cargando && lista.isNotEmpty)
+                    Text(
+                      lista.length == 1
+                          ? '1 reporte'
+                          : '${lista.length} reportes',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _chips(),
-          if (recientes.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text('Recientemente encontrados', style: titulo),
-            const SizedBox(height: 10),
-            _recientes(recientes),
-          ],
-          const SizedBox(height: 20),
-          Text('Reportes', style: titulo),
-          const SizedBox(height: 10),
-          SegmentedButton<int>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: 0, label: Text('Todos')),
-              ButtonSegment(value: 1, label: Text('Perdidos')),
-              ButtonSegment(value: 2, label: Text('Encontrados')),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (_cargando)
+                const LinearProgressIndicator(
+                    semanticsLabel: 'Cargando reportes')
+              else if (lista.isEmpty)
+                _vacio()
+              else
+                for (var i = 0; i < lista.length; i++) _tarjeta(lista[i], i),
             ],
-            selected: {_segmento},
-            onSelectionChanged: (s) => setState(() => _segmento = s.first),
           ),
-          const SizedBox(height: 12),
-          if (lista.isEmpty)
-            _vacio()
-          else
-            for (var i = 0; i < lista.length; i++) _tarjeta(lista[i], i),
-        ],
+        ),
       ),
     );
   }
@@ -584,9 +559,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case 1:
         return CoincidenciasScreen(items: _items, onAbrir: _abrirDetalle);
       case 2:
-        return const PuntosScreen();
-      case 3:
-        return PerfilScreen(items: _items);
+        return const PerfilScreen();
       default:
         return _inicio(coincidencias);
     }
@@ -602,8 +575,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       floatingActionButton: _tab == 0
           ? FloatingActionButton.extended(
-              onPressed: _publicar,
-              icon: const Icon(Icons.add_a_photo_outlined),
+              onPressed: _cargando ? null : _publicar,
+              icon: const Icon(Icons.add),
               label: const Text('Publicar'),
             )
           : null,
@@ -623,8 +596,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               selectedIcon: const Icon(Icons.auto_awesome),
               label: 'Coincidencias'),
-          const NavigationDestination(
-              icon: Icon(Icons.qr_code_2), label: 'Puntos QR'),
           const NavigationDestination(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person),

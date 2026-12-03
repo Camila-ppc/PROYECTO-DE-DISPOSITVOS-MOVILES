@@ -1,461 +1,541 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
-import '../models/puntos.dart';
 import '../services/ia_service.dart';
 import '../services/ocr_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/foto.dart';
+import '../widgets/icono_destacado.dart';
 import '../widgets/tarjeta.dart';
-import 'scan_screen.dart';
 
-/// Publicar en 3 pasos: 1) tipo y foto, 2) la IA reconoce, 3) lugar y verificación.
 class PublishScreen extends StatefulWidget {
-  const PublishScreen({super.key});
+  final Future<bool> Function(Item) onGuardar;
+
+  const PublishScreen({super.key, required this.onGuardar});
 
   @override
   State<PublishScreen> createState() => _PublishScreenState();
 }
 
 class _PublishScreenState extends State<PublishScreen> {
-  final _pc = PageController();
-  int _paso = 0;
-
   final _titulo = TextEditingController();
   final _desc = TextEditingController();
   final _lugar = TextEditingController();
   final _pregunta = TextEditingController();
   final _respuesta = TextEditingController();
-  bool _encontrado = false;
+  final _focoTitulo = FocusNode();
+  final _focoPregunta = FocusNode();
+  final _focoRespuesta = FocusNode();
+  final _selector = ImagePicker();
+  final _id = DateTime.now().microsecondsSinceEpoch.toString();
+
+  int _paso = 0;
+  bool? _encontrado;
+  String? _categoria;
   XFile? _foto;
-  bool _cargandoIa = false;
-  bool _leyendoTexto = false;
-  bool _guardando = false;
-  bool _iaHecha = false;
-  String _categoria = 'Otros';
+  String? _rutaGuardada;
+  Future<String>? _lecturaOcr;
   String _textoOcr = '';
+  bool _eligiendoFoto = false;
+  bool _leyendoTexto = false;
+  bool _cargandoIa = false;
+  bool _iaIntentada = false;
+  bool _guardando = false;
+  bool _mostrarError = false;
+  String? _errorFoto;
+  String? _estadoIa;
+  String? _errorGuardado;
+
+  bool get _sinPregunta => _pregunta.text.trim().isEmpty;
+  bool get _sinRespuesta => _respuesta.text.trim().isEmpty;
 
   @override
   void dispose() {
-    _pc.dispose();
     _titulo.dispose();
     _desc.dispose();
     _lugar.dispose();
     _pregunta.dispose();
     _respuesta.dispose();
+    _focoTitulo.dispose();
+    _focoPregunta.dispose();
+    _focoRespuesta.dispose();
     super.dispose();
   }
 
-  // ---------- lógica (la tuya) ----------
-
   Future<void> _tomarFoto(ImageSource fuente) async {
-    final f = await ImagePicker().pickImage(
-      source: fuente,
-      imageQuality: 70,
-      maxWidth: 1280, // más liviana: sube rápido y cuesta menos en la IA
-      maxHeight: 1280,
-    );
-    if (f == null || !mounted) return;
+    if (_eligiendoFoto) return;
     setState(() {
-      _foto = f;
-      _textoOcr = '';
-      _iaHecha = false;
+      _eligiendoFoto = true;
+      _errorFoto = null;
     });
-    _leerTexto(f);
+    try {
+      final foto = await _selector.pickImage(
+        source: fuente,
+        imageQuality: 70,
+        maxWidth: 1280,
+        maxHeight: 1280,
+      );
+      if (foto == null || !mounted) return;
+      setState(() {
+        _foto = foto;
+        _rutaGuardada = null;
+        _textoOcr = '';
+        _lecturaOcr = null;
+        _leyendoTexto = OcrService.disponible;
+        _iaIntentada = false;
+        _cargandoIa = false;
+        _estadoIa = null;
+      });
+      if (OcrService.disponible) _lecturaOcr = _leerTexto(foto);
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorFoto = error.code.startsWith('camera_access')
+            ? 'Habilitá la cámara en Ajustes o elegí una foto de la galería.'
+            : 'No se pudo abrir la foto. Probá de nuevo o seguí con el reporte.';
+      });
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() => _errorFoto =
+          'Esta opción de foto no está disponible. Podés seguir con el reporte.');
+    } finally {
+      if (mounted) setState(() => _eligiendoFoto = false);
+    }
   }
 
-  /// OCR local (ML Kit): corre solo al elegir la foto, sin internet.
-  Future<void> _leerTexto(XFile foto) async {
-    if (!OcrService.disponible) return;
-    setState(() => _leyendoTexto = true);
-    final texto = await OcrService.leer(foto.path);
-    if (!mounted || _foto?.path != foto.path) return; // cambió la foto
-    setState(() {
-      _textoOcr = texto;
-      _leyendoTexto = false;
-    });
-  }
-
-  void _aviso(String mensaje) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(mensaje)));
+  Future<String> _leerTexto(XFile foto) async {
+    final texto = await OcrService.leer(foto.path)
+        .timeout(const Duration(seconds: 10), onTimeout: () => '');
+    if (mounted && identical(_foto, foto)) {
+      setState(() {
+        _textoOcr = texto;
+        _leyendoTexto = false;
+      });
+    }
+    return texto;
   }
 
   Future<void> _autocompletar() async {
     final foto = _foto;
-    if (foto == null) return;
-    setState(() => _cargandoIa = true);
+    if (foto == null || !IaService.disponible || _cargandoIa) return;
+    setState(() {
+      _iaIntentada = true;
+      _cargandoIa = true;
+      _estadoIa = null;
+    });
     try {
-      // Si el OCR todavía está leyendo, esperamos para mandarlo junto.
-      while (_leyendoTexto && mounted) {
-        await Future.delayed(const Duration(milliseconds: 200));
-      }
-      if (!mounted) return;
-      final r = await IaService.describirFoto(foto, textoOcr: _textoOcr);
-      if (!mounted) return;
+      final texto = await _lecturaOcr ?? '';
+      if (!mounted || !identical(_foto, foto) || _guardando) return;
+      final datos = await IaService.describirFoto(foto, textoOcr: texto);
+      if (!mounted || !identical(_foto, foto) || _guardando) return;
       setState(() {
-        _titulo.text = r['titulo'] ?? '';
-        _desc.text = r['descripcion'] ?? '';
-        _categoria = categoriaValida(r['categoria']);
-        _iaHecha = true;
+        if (_titulo.text.trim().isEmpty) _titulo.text = datos['titulo'] ?? '';
+        if (_desc.text.trim().isEmpty) _desc.text = datos['descripcion'] ?? '';
+        _categoria ??= categoriaValida(datos['categoria']);
+        _estadoIa =
+            'Revisá los datos. Gemini solo sugirió valores en los campos vacíos.';
       });
-    } on IaException catch (e) {
-      _aviso(e.mensaje);
+    } catch (_) {
+      if (!mounted || !identical(_foto, foto)) return;
+      setState(() => _estadoIa =
+          'Gemini no pudo analizar la foto. Completá los datos a mano o volvé a intentar.');
     } finally {
-      if (mounted) setState(() => _cargandoIa = false);
-    }
-  }
-
-  Future<void> _escanearPunto() async {
-    final codigo = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(builder: (_) => const ScanScreen()),
-    );
-    if (codigo == null || !mounted) return;
-    if (codigo.startsWith(qrPrefijoPunto)) {
-      setState(() => _lugar.text = codigo.substring(qrPrefijoPunto.length));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ese QR no es de un punto de entrega')));
+      if (mounted && identical(_foto, foto)) {
+        setState(() => _cargandoIa = false);
+      }
     }
   }
 
   Future<void> _guardar() async {
     if (_guardando) return;
-    if (_titulo.text.trim().isEmpty) {
-      _aviso('Escribe qué es el objeto (o usa el botón IA).');
+    setState(() {
+      _guardando = true;
+      _errorGuardado = null;
+    });
+
+    try {
+      _rutaGuardada ??= await StorageService.guardarFoto(_foto);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _guardando = false;
+          _errorGuardado =
+              'No se pudo guardar la foto. Reintentá o volvé al paso 1 para cambiarla o quitarla.';
+        });
+      }
       return;
     }
-    setState(() => _guardando = true);
-    final ruta = await StorageService.guardarFoto(_foto);
+    final texto = await _lecturaOcr ?? '';
     if (!mounted) return;
-    Navigator.pop(
-      context,
-      Item(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        titulo: _titulo.text.trim(),
-        descripcion: _desc.text.trim(),
-        lugar: _lugar.text.trim(),
-        encontrado: _encontrado,
-        fotoPath: ruta,
-        textoOcr: _textoOcr,
-        categoria: _categoria,
-        pregunta: _encontrado ? _pregunta.text.trim() : null,
-        respuesta: _encontrado ? _respuesta.text.trim() : null,
-      ),
+    final item = Item(
+      id: _id,
+      titulo: _titulo.text.trim(),
+      descripcion: _desc.text.trim(),
+      lugar: _lugar.text.trim(),
+      encontrado: _encontrado!,
+      fotoPath: _rutaGuardada,
+      textoOcr: texto,
+      categoria: _categoria ?? 'Otros',
+      pregunta: _encontrado! ? _pregunta.text.trim() : null,
+      respuesta: _encontrado! ? _respuesta.text.trim() : null,
     );
+    final guardado = await widget.onGuardar(item);
+    if (!mounted) return;
+    if (guardado) {
+      Navigator.pop(context, item);
+      return;
+    }
+    setState(() {
+      _guardando = false;
+      _errorGuardado =
+          'No se pudo guardar el reporte. Tus datos siguen aquí. Volvé a intentar.';
+    });
   }
 
-  // ---------- pasos ----------
-
   void _ir(int paso) {
-    setState(() => _paso = paso);
-    _pc.animateToPage(paso,
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeOutCubic);
-    // Al llegar al paso de la IA, analiza la foto sola.
-    if (paso == 1 &&
-        _foto != null &&
-        !_iaHecha &&
-        _titulo.text.isEmpty &&
-        IaService.disponible) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _paso = paso;
+      _mostrarError = false;
+      _errorGuardado = null;
+    });
+    if (paso == 1 && !_iaIntentada && _titulo.text.trim().isEmpty) {
       _autocompletar();
     }
   }
 
   void _siguiente() {
+    if (_paso == 0 && _encontrado == null) {
+      setState(() => _mostrarError = true);
+      return;
+    }
     if (_paso == 1 && _titulo.text.trim().isEmpty) {
-      _aviso('Escribe qué es el objeto (o usa el botón IA).');
+      setState(() => _mostrarError = true);
+      _focoTitulo.requestFocus();
       return;
     }
     if (_paso < 2) {
       _ir(_paso + 1);
     } else {
+      if (_encontrado! && _sinPregunta != _sinRespuesta) {
+        setState(() => _mostrarError = true);
+        (_sinPregunta ? _focoPregunta : _focoRespuesta).requestFocus();
+        return;
+      }
+      FocusScope.of(context).unfocus();
       _guardar();
     }
   }
 
-  // ---------- diseño ----------
-
-  Widget _indicador() {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      child: Row(
-        children: [
-          for (var i = 0; i < 3; i++)
-            Expanded(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                height: 6,
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  color: i <= _paso ? ucbDorado : cs.onSurface.withAlpha(30),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-              ),
-            ),
-        ],
-      ),
+  Widget _mensaje(String texto, {bool error = false}) {
+    final colores = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Text(texto,
+          style: TextStyle(
+              color: error ? colores.error : colores.onSurfaceVariant)),
     );
   }
 
-  TextStyle? get _tituloPaso => Theme.of(context)
-      .textTheme
-      .headlineSmall
-      ?.copyWith(fontWeight: FontWeight.bold);
+  Widget _pasoTipo() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Elegí el tipo de reporte para continuar.'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final encontrado in [false, true])
+              ChoiceChip(
+                avatar: Icon(
+                  encontrado ? Icons.inventory_2_outlined : Icons.search,
+                  size: 18,
+                  color: _encontrado == encontrado ? textoSobreDorado : null,
+                ),
+                label: Text(encontrado ? 'Lo encontré' : 'Lo perdí'),
+                selected: _encontrado == encontrado,
+                selectedColor: ucbDorado,
+                checkmarkColor: textoSobreDorado,
+                labelStyle: TextStyle(
+                  color: _encontrado == encontrado ? textoSobreDorado : null,
+                ),
+                onSelected: (_) => setState(() {
+                  _encontrado = encontrado;
+                  _mostrarError = false;
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Tarjeta(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Foto (opcional)',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              if (_foto != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Foto(
+                      path: _foto!.path, height: 180, width: double.infinity),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _eligiendoFoto
+                        ? null
+                        : () => _tomarFoto(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt_outlined),
+                    label: const Text('Tomar foto'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _eligiendoFoto
+                        ? null
+                        : () => _tomarFoto(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Elegir foto'),
+                  ),
+                  if (_foto != null)
+                    TextButton(
+                      onPressed: _eligiendoFoto
+                          ? null
+                          : () => setState(() {
+                                _foto = null;
+                                _rutaGuardada = null;
+                                _lecturaOcr = null;
+                                _textoOcr = '';
+                                _leyendoTexto = false;
+                                _cargandoIa = false;
+                                _errorFoto = null;
+                              }),
+                      child: const Text('Quitar foto'),
+                    ),
+                ],
+              ),
+              if (_errorFoto != null) _mensaje(_errorFoto!, error: true),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
-  Widget _tarjetaOcr() {
-    if (_leyendoTexto) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
-        child: LinearProgressIndicator(semanticsLabel: 'Leyendo texto'),
-      );
-    }
-    if (_textoOcr.isEmpty) return const SizedBox.shrink();
-    return Tarjeta(
-      margin: const EdgeInsets.only(top: 10),
-      child: Row(
-        children: [
-          Icon(Icons.text_fields, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text('Texto detectado: $_textoOcr',
-                maxLines: 4, overflow: TextOverflow.ellipsis),
+  Widget _pasoDatos() {
+    final ofrecerIa = _foto != null && IaService.disponible;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+            'Escribí qué objeto es para continuar. La descripción y la categoría son opcionales.'),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _titulo,
+          focusNode: _focoTitulo,
+          onChanged: (_) {
+            if (_mostrarError) setState(() => _mostrarError = false);
+          },
+          decoration: InputDecoration(
+            labelText: 'Nombre del objeto',
+            errorText: _mostrarError ? 'Escribí el nombre del objeto.' : null,
+            errorMaxLines: 3,
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _desc,
+          maxLines: 3,
+          decoration:
+              const InputDecoration(labelText: 'Descripción (opcional)'),
+        ),
+        const SizedBox(height: 12),
+        if (_cargandoIa) ...[
+          const LinearProgressIndicator(
+              semanticsLabel: 'Gemini está analizando la foto'),
+          const SizedBox(height: 6),
+          _mensaje(
+              'Gemini está analizando la foto. Podés completar los campos mientras esperás.'),
+        ] else if (_estadoIa != null && ofrecerIa)
+          _mensaje(_estadoIa!)
+        else if (!IaService.disponible)
+          _mensaje('Gemini está desactivado. Completá los datos a mano.')
+        else if (_foto == null)
+          _mensaje('Completá los datos a mano. Podés publicar sin foto.'),
+        if (ofrecerIa)
+          TextButton.icon(
+            onPressed: _cargandoIa ? null : _autocompletar,
+            icon: const Icon(Icons.auto_awesome),
+            label: Text(_iaIntentada
+                ? 'Volver a intentar con Gemini'
+                : 'Sugerir datos con Gemini'),
+          ),
+        const SizedBox(height: 12),
+        const Text('Categoría', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final categoria in categorias)
+              ChoiceChip(
+                label: Text(categoria),
+                selected: (_categoria ?? 'Otros') == categoria,
+                selectedColor: ucbDorado,
+                checkmarkColor: textoSobreDorado,
+                labelStyle: TextStyle(
+                  color: (_categoria ?? 'Otros') == categoria
+                      ? textoSobreDorado
+                      : null,
+                ),
+                onSelected: (_) => setState(() => _categoria = categoria),
+              ),
+          ],
+        ),
+        if (_leyendoTexto) ...[
+          const SizedBox(height: 8),
+          _mensaje('Leyendo texto de la foto…'),
+        ],
+        if (_textoOcr.isNotEmpty)
+          Tarjeta(
+            margin: const EdgeInsets.only(top: 10),
+            child: Text('Texto detectado en la foto\n$_textoOcr'),
+          ),
+      ],
+    );
+  }
+
+  Widget _pasoLugar() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(_encontrado!
+            ? 'Agregá dónde lo encontraste o dónde lo dejaste. También podés publicar sin indicar el lugar.'
+            : 'Agregá dónde lo viste por última vez. También podés publicar sin indicar el lugar.'),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _lugar,
+          readOnly: _guardando,
+          decoration: const InputDecoration(
+            labelText: 'Lugar (opcional)',
+            hintText: 'Ej. Biblioteca o bloque A',
+          ),
+        ),
+        if (_encontrado!) ...[
+          const SizedBox(height: 20),
+          const Text('Verificación de quien reclama (opcional)',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          const Text(
+              'Si querés verificar a quien reclame el objeto, escribí una pregunta y su respuesta.'),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pregunta,
+            focusNode: _focoPregunta,
+            readOnly: _guardando,
+            onChanged: (_) {
+              if (_mostrarError) setState(() {});
+            },
+            decoration: InputDecoration(
+              labelText: 'Pregunta de verificación',
+              errorText: _mostrarError && _sinPregunta && !_sinRespuesta
+                  ? 'Escribí la pregunta o borrá la respuesta.'
+                  : null,
+              errorMaxLines: 3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _respuesta,
+            focusNode: _focoRespuesta,
+            readOnly: _guardando,
+            onChanged: (_) {
+              if (_mostrarError) setState(() {});
+            },
+            decoration: InputDecoration(
+              labelText: 'Respuesta correcta',
+              errorText: _mostrarError && _sinRespuesta && !_sinPregunta
+                  ? 'Escribí la respuesta o borrá la pregunta.'
+                  : null,
+              errorMaxLines: 3,
+            ),
           ),
         ],
-      ),
+      ],
     );
   }
 
-  Widget _paso1() {
-    final cs = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+  Widget _encabezadoPaso() {
+    const titulos = [
+      'Tipo de reporte',
+      'Datos del objeto',
+      'Lugar y publicación',
+    ];
+    const iconos = [
+      Icons.inventory_2_outlined,
+      Icons.edit_note,
+      Icons.place_outlined,
+    ];
+    final tema = Theme.of(context);
+    return Tarjeta(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('¿Qué pasó?', style: _tituloPaso),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<bool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: false, label: Text('Lo perdí')),
-                ButtonSegment(value: true, label: Text('Lo encontré')),
-              ],
-              selected: {_encontrado},
-              onSelectionChanged: (s) => setState(() => _encontrado = s.first),
-            ),
-          ),
-          const SizedBox(height: 20),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            child: _foto == null
-                ? Container(
-                    key: const ValueKey('vacio'),
-                    height: 220,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: cs.primary.withAlpha(20),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: cs.primary.withAlpha(90)),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.add_a_photo_outlined,
-                            size: 48, color: cs.primary),
-                        const SizedBox(height: 8),
-                        const Text('Sacale una foto al objeto'),
-                      ],
-                    ),
-                  )
-                : ClipRRect(
-                    key: ValueKey(_foto!.path),
-                    borderRadius: BorderRadius.circular(20),
-                    child: Foto(
-                        path: _foto!.path,
-                        height: 220,
-                        width: double.infinity),
-                  ),
-          ),
-          const SizedBox(height: 14),
           Row(
             children: [
+              IconoDestacado(iconos[_paso]),
+              const SizedBox(width: 10),
               Expanded(
-                child: FilledButton.icon(
-                  onPressed: () => _tomarFoto(ImageSource.camera),
-                  icon: const Icon(Icons.camera_alt),
-                  label: const Text('Cámara'),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _tomarFoto(ImageSource.gallery),
-                  icon: const Icon(Icons.photo),
-                  label: const Text('Galería'),
-                ),
-              ),
-            ],
-          ),
-          _tarjetaOcr(),
-        ],
-      ),
-    );
-  }
-
-  Widget _paso2() {
-    final cs = Theme.of(context).colorScheme;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      child: _cargandoIa
-          ? Center(
-              key: const ValueKey('cargando'),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const CircularProgressIndicator(),
-                  const SizedBox(height: 16),
-                  Icon(Icons.auto_awesome, color: cs.primary),
-                  const SizedBox(height: 6),
-                  const Text('La IA está mirando tu foto…'),
-                ],
-              ),
-            )
-          : SingleChildScrollView(
-              key: const ValueKey('form'),
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Confirmá los datos', style: _tituloPaso),
-                  const SizedBox(height: 4),
-                  Text(
-                    _foto == null
-                        ? 'No hay foto: completá los datos a mano.'
-                        : (IaService.disponible
-                            ? 'La IA propone esto, corregilo si hace falta.'
-                            : 'La IA no está configurada: completá a mano.'),
-                    style: TextStyle(color: cs.onSurface.withAlpha(170)),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text('Categoría',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      for (final c in categorias)
-                        ChoiceChip(
-                          label: Text(c),
-                          avatar: Icon(iconoCategoria(c),
-                              size: 18,
-                              color:
-                                  _categoria == c ? textoSobreDorado : null),
-                          selected: _categoria == c,
-                          showCheckmark: false,
-                          selectedColor: ucbDorado,
-                          labelStyle: TextStyle(
-                              color:
-                                  _categoria == c ? textoSobreDorado : null),
-                          onSelected: (_) => setState(() => _categoria = c),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _titulo,
-                    decoration: const InputDecoration(labelText: 'Qué es'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _desc,
-                    maxLines: 3,
-                    decoration: const InputDecoration(labelText: 'Descripción'),
-                  ),
-                  if (_foto != null) ...[
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _autocompletar,
-                      icon: const Icon(Icons.auto_awesome),
-                      label: const Text('Analizar con IA'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Paso ${_paso + 1} de ${titulos.length}',
+                        style: tema.textTheme.labelLarge
+                            ?.copyWith(color: tema.colorScheme.primary)),
+                    Semantics(
+                      header: true,
+                      child: Text(titulos[_paso],
+                          style: tema.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          )),
                     ),
                   ],
-                  _tarjetaOcr(),
-                ],
-              ),
-            ),
-    );
-  }
-
-  Widget _paso3() {
-    final cs = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('¿Dónde?', style: _tituloPaso),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _lugar,
-            decoration: InputDecoration(
-              labelText: 'Dónde (bloque, aula...)',
-              suffixIcon: IconButton(
-                tooltip: 'Escanear QR del punto',
-                icon: const Icon(Icons.qr_code_scanner),
-                onPressed: _escanearPunto,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final p in puntosEntrega)
-                ActionChip(
-                  label: Text(p),
-                  onPressed: () => setState(() => _lugar.text = p),
                 ),
+              ),
             ],
           ),
-          if (_encontrado) ...[
-            const SizedBox(height: 24),
-            Row(
+          const SizedBox(height: 12),
+          ExcludeSemantics(
+            child: Row(
               children: [
-                Icon(Icons.verified_user, color: cs.primary, size: 20),
-                const SizedBox(width: 8),
-                const Text('Verificación del dueño (opcional)',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+                for (var paso = 0; paso < titulos.length; paso++) ...[
+                  if (paso > 0) const SizedBox(width: 5),
+                  Expanded(
+                    child: Container(
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: paso <= _paso
+                            ? ucbDorado
+                            : tema.colorScheme.outlineVariant,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Dejá una pregunta que solo el verdadero dueño sepa responder.',
-              style:
-                  TextStyle(fontSize: 12, color: cs.onSurface.withAlpha(150)),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _pregunta,
-              decoration: const InputDecoration(
-                  labelText: 'Pregunta que solo el dueño sabría'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _respuesta,
-              decoration:
-                  const InputDecoration(labelText: 'Respuesta correcta'),
-            ),
-          ],
+          ),
         ],
       ),
     );
@@ -463,45 +543,90 @@ class _PublishScreenState extends State<PublishScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ocupado = _guardando || _cargandoIa;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Nueva publicación')),
-      body: Column(
-        children: [
-          _indicador(),
-          Expanded(
-            child: PageView(
-              controller: _pc,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [_paso1(), _paso2(), _paso3()],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Row(
+    return PopScope(
+      canPop: _paso == 0 && !_guardando,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _paso > 0 && !_guardando) _ir(_paso - 1);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Nueva publicación')),
+        body: SafeArea(
+          top: false,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: anchoContenido),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_paso > 0) ...[
-                    OutlinedButton(
-                      onPressed: ocupado ? null : () => _ir(_paso - 1),
-                      child: const Text('Atrás'),
-                    ),
-                    const SizedBox(width: 12),
-                  ],
                   Expanded(
-                    child: FilledButton(
-                      onPressed: ocupado ? null : _siguiente,
-                      child: Text(_paso == 2
-                          ? (_guardando ? 'Publicando…' : 'Publicar')
-                          : 'Siguiente'),
+                    child: SingleChildScrollView(
+                      key: ValueKey(_paso),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _encabezadoPaso(),
+                          switch (_paso) {
+                            0 => _pasoTipo(),
+                            1 => _pasoDatos(),
+                            _ => _pasoLugar(),
+                          },
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    decoration: BoxDecoration(
+                      color: colorTarjeta(context),
+                      border: Border(
+                        top: BorderSide(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        if (_paso == 0 && _mostrarError)
+                          _mensaje('Elegí «Lo perdí» o «Lo encontré».',
+                              error: true),
+                        if (_errorGuardado != null)
+                          _mensaje(_errorGuardado!, error: true),
+                        OverflowBar(
+                          spacing: 8,
+                          overflowSpacing: 4,
+                          alignment: MainAxisAlignment.end,
+                          children: [
+                            if (_paso > 0)
+                              OutlinedButton(
+                                onPressed:
+                                    _guardando ? null : () => _ir(_paso - 1),
+                                child: const Text('Atrás'),
+                              ),
+                            FilledButton(
+                              onPressed: _guardando || _eligiendoFoto
+                                  ? null
+                                  : _siguiente,
+                              child: Text(switch (_paso) {
+                                0 => 'Continuar a datos',
+                                1 => 'Continuar a lugar',
+                                _ when _guardando => 'Guardando…',
+                                _ when _errorGuardado != null =>
+                                  'Reintentar publicación',
+                                _ => 'Publicar reporte',
+                              }),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }

@@ -17,15 +17,17 @@ class Tarjeta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tema = Theme.of(context);
     return Card(
       color: colorTarjeta(context),
-      elevation: 0,
+      elevation: tema.brightness == Brightness.dark ? 0 : 1,
+      shadowColor: ucbAzul.withAlpha(36),
+      surfaceTintColor: Colors.transparent,
       margin: margin,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant.withAlpha(120)),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: tema.colorScheme.outlineVariant.withAlpha(155)),
       ),
       child: InkWell(
         onTap: onTap,

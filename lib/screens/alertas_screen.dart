@@ -3,7 +3,7 @@ import '../models/alerta.dart';
 import '../models/item.dart';
 import 'detalle_screen.dart';
 
-/// Avisos de posibles coincidencias encontradas por la IA.
+/// Avisos de posibles coincidencias entre reportes.
 class AlertasScreen extends StatelessWidget {
   final List<Alerta> alertas;
   final List<Item> items;
@@ -20,7 +20,7 @@ class AlertasScreen extends StatelessWidget {
               child: Padding(
                 padding: EdgeInsets.all(32),
                 child: Text(
-                  'Cuando la IA encuentre una posible coincidencia, te avisamos aquí.',
+                  'Acá vas a ver los avisos de posibles coincidencias.',
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -38,16 +38,12 @@ class AlertasScreen extends StatelessWidget {
                     side: BorderSide(color: esquema.outlineVariant),
                   ),
                   child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: esquema.tertiaryContainer,
-                      child: Text('${a.puntaje}%'),
-                    ),
+                    leading: const Icon(Icons.auto_awesome_outlined),
                     title: Text(a.mensaje),
                     subtitle: Text(
-                        '${a.fecha.day}/${a.fecha.month}/${a.fecha.year}'),
-                    trailing: item == null
-                        ? null
-                        : const Icon(Icons.chevron_right),
+                        '${a.puntaje}% de similitud · ${a.fecha.day}/${a.fecha.month}/${a.fecha.year}'),
+                    trailing:
+                        item == null ? null : const Icon(Icons.chevron_right),
                     onTap: item == null
                         ? null
                         : () => Navigator.push(

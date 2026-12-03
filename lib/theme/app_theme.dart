@@ -5,6 +5,7 @@ const ucbAzul = Color(0xFF0B3A8F);
 const ucbAzulOscuro = Color(0xFF07265F);
 const ucbDorado = Color(0xFFFFC20E);
 const textoSobreDorado = Color(0xFF2B2000);
+const anchoContenido = 720.0;
 
 /// Modo claro / oscuro (se cambia desde el Perfil). Por defecto sigue al teléfono.
 final ValueNotifier<ThemeMode> temaNotifier = ValueNotifier(ThemeMode.system);
@@ -38,6 +39,11 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         foregroundColor: scheme.onSurface,
+        titleTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -46,14 +52,30 @@ class AppTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide.none,
         ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.outlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.primary, width: 2),
+        ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         indicatorColor: ucbDorado,
         backgroundColor: dark ? const Color(0xFF111A2E) : Colors.white,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (estados) => IconThemeData(
+            color: estados.contains(WidgetState.selected)
+                ? textoSobreDorado
+                : scheme.onSurfaceVariant,
+          ),
+        ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: ucbDorado,
         foregroundColor: textoSobreDorado,
+        extendedTextStyle: TextStyle(fontWeight: FontWeight.w700),
       ),
     );
   }
