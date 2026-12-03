@@ -34,8 +34,10 @@ void main() {
     IaService.cliente = MockClient((req) async {
       enviada = req;
       return http.Response(
-        _respuestaOpenAi(
-            {'titulo': 'Mochila azul', 'descripcion': 'Marca Totto, con llavero.'}),
+        _respuestaOpenAi({
+          'titulo': 'Mochila azul',
+          'descripcion': 'Marca Totto, con llavero.'
+        }),
         200,
       );
     });
@@ -61,12 +63,9 @@ void main() {
   });
 
   test('traduce errores de OpenAI a mensajes claros', () {
-    expect(() => IaService.interpretar(401, ''),
-        throwsA(isA<IaException>()));
-    expect(() => IaService.interpretar(429, ''),
-        throwsA(isA<IaException>()));
-    expect(() => IaService.interpretar(500, ''),
-        throwsA(isA<IaException>()));
+    expect(() => IaService.interpretar(401, ''), throwsA(isA<IaException>()));
+    expect(() => IaService.interpretar(429, ''), throwsA(isA<IaException>()));
+    expect(() => IaService.interpretar(500, ''), throwsA(isA<IaException>()));
     expect(() => IaService.interpretar(200, '{"choices": []}'),
         throwsA(isA<IaException>()));
   });
