@@ -7,20 +7,21 @@ class EstadoChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final oscuro = Theme.of(context).brightness == Brightness.dark;
     String t;
     Color c;
     IconData ic;
     if (item.reclamado) {
       t = 'Reclamado';
-      c = Colors.blueGrey;
+      c = oscuro ? Colors.blueGrey.shade100 : Colors.blueGrey.shade800;
       ic = Icons.check_circle;
     } else if (item.encontrado) {
       t = 'Encontrado';
-      c = Colors.green.shade600;
+      c = oscuro ? Colors.green.shade200 : Colors.green.shade900;
       ic = Icons.inventory_2;
     } else {
       t = 'Perdido';
-      c = Colors.red.shade500;
+      c = oscuro ? Colors.red.shade200 : Colors.red.shade900;
       ic = Icons.search;
     }
     return Container(
@@ -34,9 +35,11 @@ class EstadoChip extends StatelessWidget {
         children: [
           Icon(ic, size: 13, color: c),
           const SizedBox(width: 4),
-          Text(t,
-              style: TextStyle(
-                  color: c, fontSize: 12, fontWeight: FontWeight.w700)),
+          Flexible(
+            child: Text(t,
+                style: TextStyle(
+                    color: c, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
         ],
       ),
     );
