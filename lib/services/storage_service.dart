@@ -12,7 +12,8 @@ import '../models/item.dart';
 class DatosGuardados {
   final List<Item> items;
   final List<Alerta> alertas;
-  const DatosGuardados(this.items, this.alertas);
+  final bool recuperado;
+  const DatosGuardados(this.items, this.alertas, {this.recuperado = false});
 }
 
 /// Guarda las publicaciones en el teléfono para que no se pierdan al cerrar
@@ -20,46 +21,58 @@ class DatosGuardados {
 class StorageService {
   static const String _clave = 'ucb_perdidos_datos_v1';
 
+  static const _respaldo = 'ucb_perdidos_datos_respaldo_v1';
+
+  static DatosGuardados _decodificar(String texto) {
+    final json = jsonDecode(texto) as Map<String, dynamic>;
+    return DatosGuardados(
+      [for (final i in json['items'] as List) Item.fromJson(i as Map<String, dynamic>)],
+      [for (final a in json['alertas'] as List) Alerta.fromJson(a as Map<String, dynamic>)],
+    );
+  }
+
   static Future<DatosGuardados> cargar() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final texto = prefs.getString(_clave);
-      if (texto == null) return const DatosGuardados([], []);
-      final json = jsonDecode(texto) as Map<String, dynamic>;
-      return DatosGuardados(
-        [
-          for (final i in (json['items'] as List? ?? const []))
-            Item.fromJson(i as Map<String, dynamic>),
-        ],
-        [
-          for (final a in (json['alertas'] as List? ?? const []))
-            Alerta.fromJson(a as Map<String, dynamic>),
-        ],
-      );
-    } catch (_) {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final principal = prefs.getString(_clave);
+    final respaldo = prefs.getString(_respaldo);
+    if (principal == null && respaldo == null) {
       return const DatosGuardados([], []);
     }
+    for (final texto in [principal, respaldo]) {
+      if (texto == null) continue;
+      try {
+        final datos = _decodificar(texto);
+        if (texto != principal) return DatosGuardados(datos.items, datos.alertas, recuperado: true);
+        return datos;
+      } catch (_) {
+        // Intentar la copia anterior sin borrar los datos originales.
+      }
+    }
+    throw const FormatException('No se pudieron recuperar los reportes.');
   }
 
   static Future<bool> guardar(List<Item> items, List<Alerta> alertas) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final datos = {
-        'items': [
-          for (final i in items)
-            // En web las fotos son enlaces temporales que no sobreviven.
-            {...i.toJson(), if (kIsWeb) 'fotoPath': null},
-        ],
-        'alertas': [for (final a in alertas) a.toJson()],
-      };
-      final texto = jsonEncode(datos);
-      try {
-        if (await prefs.setString(_clave, texto)) return true;
-      } catch (_) {
-        // SharedPreferences actualiza su caché antes de escribir.
-      }
       await prefs.reload();
-      return false;
+      // No sobrescribir datos si ninguna copia es legible.
+      await cargar();
+      final anterior = prefs.getString(_clave);
+      final texto = jsonEncode({
+        'items': [for (final i in items) i.toJson()],
+        'alertas': [for (final a in alertas) a.toJson()],
+      });
+      if (anterior != null) {
+        var valido = false;
+        try { _decodificar(anterior); valido = true; } catch (_) {}
+        if (valido && !await prefs.setString(_respaldo, anterior)) return false;
+      }
+      final ok = await prefs.setString(_clave, texto);
+      if (ok && prefs.getString(_respaldo) == null) {
+        try { await prefs.setString(_respaldo, texto); } catch (_) {}
+      }
+      return ok;
     } catch (_) {
       return false;
     }
@@ -68,7 +81,12 @@ class StorageService {
   /// Copia la foto a la carpeta de la app para que siga existiendo después.
   static Future<String?> guardarFoto(XFile? foto) async {
     if (foto == null) return null;
-    if (kIsWeb) return foto.path;
+    if (kIsWeb) {
+      final bytes = await foto.readAsBytes();
+      // Limitar el tamaño para no agotar la cuota del navegador.
+      if (bytes.length > 1024 * 1024) throw const FormatException('Foto demasiado grande');
+      return 'data:image;base64,${base64Encode(bytes)}';
+    }
     final base = await getApplicationDocumentsDirectory();
     final carpeta = Directory('${base.path}/fotos');
     await carpeta.create(recursive: true);

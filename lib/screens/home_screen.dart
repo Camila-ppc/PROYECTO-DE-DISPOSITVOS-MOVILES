@@ -38,6 +38,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _categoria;
   _TipoReporte _tipo = _TipoReporte.todos;
   bool _cargando = true;
+  bool _errorCarga = false;
+  bool _errorGuardado = false;
+  bool _recuperado = false;
   int _busquedasEnCurso = 0;
   int _tab = 0;
   Future<bool> _guardadoPendiente = Future.value(true);
@@ -60,16 +63,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _cargar() async {
-    final datos = await StorageService.cargar();
-    if (!mounted) return;
-    setState(() {
-      _items.addAll(datos.items);
-      _alertas.addAll(datos.alertas);
-      _cargando = false;
-    });
+    setState(() { _cargando = true; _errorCarga = false; });
+    try {
+      final datos = await StorageService.cargar();
+      if (!mounted) return;
+      setState(() {
+        _items..clear()..addAll(datos.items);
+        _alertas..clear()..addAll(datos.alertas);
+        _recuperado = datos.recuperado;
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() { _errorCarga = true; _cargando = false; });
+    }
   }
 
   Future<bool> _guardar({Item? nuevo}) {
+    if (_errorCarga || _cargando) return Future.value(false);
     // Los avisos y una publicación nueva pueden guardarse al mismo tiempo.
     // Cada escritura toma los datos después de que termina la anterior.
     final guardado = _guardadoPendiente.then((_) async {
@@ -77,8 +88,12 @@ class _HomeScreenState extends State<HomeScreen> {
         [if (nuevo != null) nuevo, ..._items],
         _alertas,
       );
-      if (ok && nuevo != null && mounted) {
-        setState(() => _items.insert(0, nuevo));
+      if (mounted) {
+        setState(() {
+          if (nuevo == null || ok) _errorGuardado = !ok;
+          if (ok) _recuperado = false;
+          if (ok && nuevo != null) _items.insert(0, nuevo);
+        });
       }
       return ok;
     });
@@ -183,7 +198,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _abrirDetalle(Item it) async {
     await Navigator.push(
       context,
-      rutaSuave(DetalleScreen(item: it, todos: _items)),
+      rutaSuave(DetalleScreen(item: it, todos: _items, onGuardar: () => _guardar())),
     );
     if (!mounted) return;
     setState(() {});
@@ -194,7 +209,7 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => AlertasScreen(alertas: _alertas, items: _items),
+        builder: (_) => AlertasScreen(alertas: _alertas, items: _items, onGuardar: () => _guardar()),
       ),
     );
     if (!mounted) return;
@@ -278,7 +293,7 @@ class _HomeScreenState extends State<HomeScreen> {
             label: Text('$sinLeer'),
             child: const Icon(Icons.notifications_outlined),
           ),
-          onPressed: _cargando ? null : _abrirAlertas,
+          onPressed: _cargando || _errorCarga ? null : _abrirAlertas,
         ),
       ],
     );
@@ -350,6 +365,29 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _resumen() {
+    final activos = _items.where((i) => !i.reclamado);
+    final colores = Theme.of(context).colorScheme;
+    return Tarjeta(child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Resumen de reportes', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Wrap(spacing: 12, runSpacing: 8, children: [
+          for (final dato in [
+            ('Perdidos activos', activos.where((i) => !i.encontrado).length, Icons.search),
+            ('Encontrados activos', activos.where((i) => i.encontrado).length, Icons.inventory_2_outlined),
+            ('Reclamados', _items.where((i) => i.reclamado).length, Icons.check_circle_outline),
+          ])
+            Chip(avatar: Icon(dato.$3, size: 18, color: colores.primary),
+              label: Text('${dato.$2} ${dato.$1}')),
+        ]),
+        const SizedBox(height: 4),
+        Text('Almacenamiento local en este dispositivo', style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ));
+  }
+
   Widget _filtros() {
     const etiquetas = ['Todos', 'Perdidos', 'Encontrados'];
     const iconos = [Icons.list, Icons.search, Icons.inventory_2_outlined];
@@ -403,11 +441,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   EstadoChip(item: it),
                   const SizedBox(height: 4),
                   Text(it.titulo,
+                      maxLines: 2, overflow: TextOverflow.ellipsis,
                       style: tema.textTheme.titleMedium
                           ?.copyWith(fontWeight: FontWeight.w700)),
                   if (it.lugar.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(it.lugar, style: TextStyle(color: colorSecundario)),
+                    Text(it.lugar, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: colorSecundario)),
                   ],
                   const SizedBox(height: 2),
                   Text('${it.categoria} · ${tiempoRelativo(it.fecha)}',
@@ -490,6 +529,16 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               _cabecera(),
               const SizedBox(height: 12),
+              if (!_cargando && !_errorCarga) _resumen(),
+              if (_errorCarga || _errorGuardado || _recuperado)
+                Tarjeta(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_errorCarga ? 'No se pudieron cargar los reportes. No se sobrescribirán los datos.' :
+                    _errorGuardado ? 'No se guardaron todos los cambios. Reintenta.' :
+                    'Se recuperó una copia anterior. Puede faltar el último cambio.'),
+                  if (_errorCarga || _errorGuardado) TextButton(
+                    onPressed: _errorCarga ? _cargar : () async { await _guardar(); },
+                    child: const Text('Reintentar')),
+                ])),
               _filtros(),
               if (OcrService.disponible || coincidencias > 0)
                 Wrap(
@@ -543,6 +592,8 @@ class _HomeScreenState extends State<HomeScreen> {
               if (_cargando)
                 const LinearProgressIndicator(
                     semanticsLabel: 'Cargando reportes')
+              else if (_errorCarga)
+                const SizedBox.shrink()
               else if (lista.isEmpty)
                 _vacio()
               else
@@ -575,7 +626,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       floatingActionButton: _tab == 0
           ? FloatingActionButton.extended(
-              onPressed: _cargando ? null : _publicar,
+              onPressed: _cargando || _errorCarga ? null : _publicar,
               icon: const Icon(Icons.add),
               label: const Text('Publicar'),
             )

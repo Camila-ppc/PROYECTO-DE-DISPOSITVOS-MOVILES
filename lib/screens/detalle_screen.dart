@@ -11,11 +11,12 @@ import '../widgets/tarjeta.dart';
 
 class DetalleScreen extends StatefulWidget {
   final Item item;
+  final Future<bool> Function()? onGuardar;
 
   /// Todas las publicaciones, para mostrar las coincidencias.
   final List<Item> todos;
 
-  const DetalleScreen({super.key, required this.item, this.todos = const []});
+  const DetalleScreen({super.key, required this.item, this.todos = const [], this.onGuardar});
 
   @override
   State<DetalleScreen> createState() => _DetalleScreenState();
@@ -73,10 +74,20 @@ class _DetalleScreenState extends State<DetalleScreen> {
           dada: respuesta,
         );
     if (!mounted) return;
-    setState(() {
-      _verificando = false;
-      if (ok) it.reclamado = true;
-    });
+    if (ok) {
+      it.reclamado = true;
+      final guardado = await widget.onGuardar?.call() ?? true;
+      if (!guardado) {
+        it.reclamado = false;
+        if (!mounted) return;
+        setState(() => _verificando = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo guardar el reclamo. Reintenta.')));
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _verificando = false);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(
             ok ? '✅ Verificado, objeto reclamado' : '❌ Respuesta incorrecta')));
@@ -102,7 +113,7 @@ class _DetalleScreenState extends State<DetalleScreen> {
               TextButton(
                 onPressed: () => Navigator.push(
                   context,
-                  rutaSuave(DetalleScreen(item: otro, todos: widget.todos)),
+                  rutaSuave(DetalleScreen(item: otro, todos: widget.todos, onGuardar: widget.onGuardar)),
                 ),
                 child: const Text('Abrir reporte'),
               ),

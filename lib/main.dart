@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
+import 'services/preferencias_service.dart';
 import 'theme/app_theme.dart';
 
-void main() => runApp(const PerdidosApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try { temaNotifier.value = await PreferenciasService.cargarTema(); }
+  catch (_) { temaNotifier.value = ThemeMode.system; }
+  runApp(const PerdidosApp());
+}
 
 class PerdidosApp extends StatelessWidget {
   const PerdidosApp({super.key});
