@@ -31,6 +31,15 @@ Opcional: `--dart-define=GEMINI_MODEL=gemini-3.5-flash-lite` (es el modelo por d
 - Los avisos son **dentro de la app**, no notificaciones push del sistema (también requieren backend).
 - El OCR con ML Kit solo funciona en Android.
 
+## Nube compartida (opcional)
+
+Con `SUPABASE_URL` y `SUPABASE_KEY` los reportes y fotos se comparten entre celulares
+(se sincroniza cada 5 segundos). Pasos y SQL en `GUIA_NUBE.md`.
+
+```
+flutter run --dart-define-from-file=env.json
+```
+
 ## Tests
 `flutter test`
 

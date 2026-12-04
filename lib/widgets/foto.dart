@@ -22,7 +22,7 @@ class Foto extends StatelessWidget {
       return Image.memory(base64Decode(path.split(',').last),
           width: width, height: height, fit: BoxFit.cover, errorBuilder: error);
     }
-    return kIsWeb
+    return (kIsWeb || path.startsWith('http'))
         ? Image.network(path,
             width: width,
             height: height,

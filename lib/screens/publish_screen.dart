@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
 import '../services/ia_service.dart';
+import '../services/nube_service.dart';
 import '../services/ocr_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -169,8 +170,10 @@ class _PublishScreenState extends State<PublishScreen> {
       return;
     }
     final texto = await _lecturaOcr ?? '';
+    final autor = await NubeService.idAutor();
     if (!mounted) return;
     final item = Item(
+      autorId: autor,
       id: _id,
       titulo: _titulo.text.trim(),
       descripcion: _desc.text.trim(),

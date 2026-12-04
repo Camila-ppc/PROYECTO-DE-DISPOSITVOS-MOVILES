@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../models/alerta.dart';
 import '../models/categorias.dart';
@@ -5,6 +7,7 @@ import '../models/item.dart';
 import '../models/tiempo.dart';
 import '../services/busqueda_service.dart';
 import '../services/match_service.dart';
+import '../services/nube_service.dart';
 import '../services/ocr_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -44,6 +47,10 @@ class _HomeScreenState extends State<HomeScreen> {
   int _busquedasEnCurso = 0;
   int _tab = 0;
   Future<bool> _guardadoPendiente = Future.value(true);
+  Timer? _timerNube;
+  final Map<String, String> _subido = {}; // id -> última versión en la nube
+  bool _sincronizando = false;
+  String _miId = '';
 
   String get _consulta => _busquedaController.text.trim();
   bool get _hayFiltros =>
@@ -52,11 +59,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _cargar().then((_) => _iniciarNube());
   }
 
   @override
   void dispose() {
+    _timerNube?.cancel();
     _busquedaController.dispose();
     _scrollInicio.dispose();
     super.dispose();
@@ -95,10 +103,123 @@ class _HomeScreenState extends State<HomeScreen> {
           if (ok && nuevo != null) _items.insert(0, nuevo);
         });
       }
+      if (ok) await _subirPendientes();
       return ok;
     });
     _guardadoPendiente = guardado;
     return guardado;
+  }
+
+  // ---------- Nube compartida (opcional: solo si hay claves de Supabase) ----------
+
+  Future<void> _iniciarNube() async {
+    if (!NubeService.disponible || !mounted) return;
+    _miId = await NubeService.miId();
+    await _sincronizar();
+    if (!mounted) return;
+    _timerNube?.cancel();
+    _timerNube =
+        Timer.periodic(const Duration(seconds: 5), (_) => _sincronizar());
+  }
+
+  /// Sube solo los reportes que cambiaron desde la última sincronización.
+  Future<void> _subirPendientes() async {
+    if (!NubeService.disponible) return;
+    final cambios = <Item>[];
+    final firmas = <String, String>{};
+    for (final it in List.of(_items)) {
+      final firma = jsonEncode(it.toJson());
+      if (_subido[it.id] != firma) {
+        cambios.add(it);
+        firmas[it.id] = firma;
+      }
+    }
+    if (cambios.isEmpty) return;
+    if (await NubeService.subir(cambios)) _subido.addAll(firmas);
+  }
+
+  /// Baja lo que publicaron otros celulares y lo mezcla con lo local.
+  Future<void> _sincronizar() async {
+    if (!NubeService.disponible || _sincronizando || !mounted) return;
+    if (_cargando || _errorCarga) return;
+    _sincronizando = true;
+    try {
+      final remotos = await NubeService.traer();
+      if (remotos == null || !mounted) return;
+      var cambio = false;
+      final avisos = <Alerta>[];
+      for (final r in remotos) {
+        final firmaRemota = jsonEncode(r.toJson());
+        final i = _items.indexWhere((x) => x.id == r.id);
+        if (i < 0) {
+          _items.add(r);
+          _subido[r.id] = firmaRemota;
+          cambio = true;
+          continue;
+        }
+        final local = _items[i];
+        final firmaLocal = jsonEncode(local.toJson());
+        if (firmaLocal == firmaRemota) {
+          _subido[r.id] = firmaRemota;
+          continue;
+        }
+        if (_subido[r.id] == firmaLocal) {
+          // Yo no lo toqué: me quedo con la versión de la nube.
+          if (local.autorId.isNotEmpty && local.autorId == _miId) {
+            avisos.addAll(_avisosNuevos(local, r, remotos));
+          }
+          _items[i] = r;
+        } else {
+          // Cambió en los dos lados: se mezcla y se vuelve a subir.
+          local.reclamado = local.reclamado || r.reclamado;
+          final conocidas = local.coincidencias.map((c) => c.itemId).toSet();
+          local.coincidencias = [
+            ...local.coincidencias,
+            ...r.coincidencias.where((c) => !conocidas.contains(c.itemId)),
+          ];
+        }
+        _subido[r.id] = firmaRemota;
+        cambio = true;
+      }
+      if (!mounted) return;
+      if (cambio) {
+        setState(() {
+          _items.sort((a, b) => b.fecha.compareTo(a.fecha));
+          _alertas.insertAll(0, avisos);
+        });
+        await _guardar(); // guarda en el teléfono y sube lo pendiente
+      } else {
+        await _subirPendientes();
+      }
+    } finally {
+      _sincronizando = false;
+    }
+  }
+
+  /// Avisos por coincidencias que otro celular encontró para MI reporte.
+  List<Alerta> _avisosNuevos(Item mio, Item nueva, List<Item> todos) {
+    final conocidas = mio.coincidencias.map((c) => c.itemId).toSet();
+    final res = <Alerta>[];
+    for (final c in nueva.coincidencias) {
+      if (conocidas.contains(c.itemId) ||
+          c.puntaje < MatchService.umbralAlerta) {
+        continue;
+      }
+      final otro = todos.where((x) => x.id == c.itemId).firstOrNull;
+      if (otro == null || otro.reclamado) continue;
+      final mensaje = '"${nueva.titulo}" podría ser "${otro.titulo}"';
+      final yaExiste =
+          _alertas.any((a) => a.itemId == mio.id && a.mensaje == mensaje) ||
+              res.any((a) => a.mensaje == mensaje);
+      if (yaExiste) continue;
+      res.add(Alerta(
+        id: '${DateTime.now().microsecondsSinceEpoch}${res.length}',
+        mensaje: mensaje,
+        itemId: mio.id,
+        puntaje: c.puntaje,
+      ));
+    }
+    return res;
   }
 
   Item? _buscarItem(String id) => _items.where((i) => i.id == id).firstOrNull;
@@ -114,6 +235,9 @@ class _HomeScreenState extends State<HomeScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Reporte publicado.')),
     );
+    // Con la nube activa, primero traemos lo que publicaron los demás.
+    if (NubeService.disponible) await _sincronizar();
+    if (!mounted) return;
     await _buscarCoincidencias(nuevo);
   }
 
@@ -383,7 +507,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: Text('${dato.$2} ${dato.$1}')),
         ]),
         const SizedBox(height: 4),
-        Text('Almacenamiento local en este dispositivo', style: Theme.of(context).textTheme.bodySmall),
+        Text(NubeService.disponible ? 'Sincronizado con la nube: lo ven todos los celulares' : 'Almacenamiento local en este dispositivo', style: Theme.of(context).textTheme.bodySmall),
       ],
     ));
   }

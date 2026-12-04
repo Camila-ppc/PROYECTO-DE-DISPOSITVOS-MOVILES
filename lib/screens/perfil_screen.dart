@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../services/nube_service.dart';
 import '../services/preferencias_service.dart';
 import '../widgets/animados.dart';
 import '../widgets/tarjeta.dart';
+import 'onboarding_screen.dart';
 
 class PerfilScreen extends StatelessWidget {
   const PerfilScreen({super.key});
@@ -56,6 +58,34 @@ class PerfilScreen extends StatelessWidget {
                     const SnackBar(content: Text('No se pudo guardar el tema.')));
                 }
               },
+            ),
+          ),
+          const SizedBox(height: 12),
+          Tarjeta(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: Icon(NubeService.disponible
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined),
+              title: Text(NubeService.disponible
+                  ? 'Datos compartidos'
+                  : 'Solo en este teléfono'),
+              subtitle: Text(NubeService.disponible
+                  ? 'Los reportes se comparten entre celulares.'
+                  : 'Activa la nube para compartir reportes entre celulares.'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Tarjeta(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.travel_explore),
+              title: const Text('Ver tutorial'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                rutaSuave(const OnboardingScreen(desdePerfil: true)),
+              ),
             ),
           ),
         ],

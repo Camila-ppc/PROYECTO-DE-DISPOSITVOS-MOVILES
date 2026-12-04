@@ -34,6 +34,7 @@ class Item {
   final String? respuesta;
   final String textoOcr; // texto leído en la foto con ML Kit
   final String categoria;
+  final String autorId; // celular que lo publicó (avisos entre celulares)
   bool reclamado;
   List<Coincidencia> coincidencias;
 
@@ -48,6 +49,7 @@ class Item {
     this.respuesta,
     this.textoOcr = '',
     this.categoria = 'Otros',
+    this.autorId = '',
     this.reclamado = false,
     List<Coincidencia>? coincidencias,
     DateTime? fecha,
@@ -66,6 +68,7 @@ class Item {
         'respuesta': respuesta,
         'textoOcr': textoOcr,
         'categoria': categoria,
+        'autorId': autorId,
         'reclamado': reclamado,
         'coincidencias': [for (final c in coincidencias) c.toJson()],
       };
@@ -82,6 +85,7 @@ class Item {
         respuesta: j['respuesta'] as String?,
         textoOcr: (j['textoOcr'] ?? '').toString(),
         categoria: categoriaValida(j['categoria'] as String?),
+        autorId: (j['autorId'] ?? '').toString(),
         reclamado: j['reclamado'] == true,
         coincidencias: [
           for (final c in (j['coincidencias'] as List? ?? const []))

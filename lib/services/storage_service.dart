@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/alerta.dart';
 import '../models/item.dart';
+import 'nube_service.dart';
 
 class DatosGuardados {
   final List<Item> items;
@@ -81,6 +82,16 @@ class StorageService {
   /// Copia la foto a la carpeta de la app para que siga existiendo después.
   static Future<String?> guardarFoto(XFile? foto) async {
     if (foto == null) return null;
+    // Con la nube activa la foto se sube para que el otro celular la vea.
+    if (NubeService.disponible) {
+      try {
+        final url = await NubeService.subirFoto(await foto.readAsBytes(),
+            mime: foto.mimeType);
+        if (url != null) return url;
+      } catch (_) {
+        // Si falla, se guarda solo en este teléfono como antes.
+      }
+    }
     if (kIsWeb) {
       final bytes = await foto.readAsBytes();
       // Limitar el tamaño para no agotar la cuota del navegador.
