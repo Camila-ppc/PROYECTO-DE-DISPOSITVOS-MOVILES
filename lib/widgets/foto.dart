@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
@@ -17,6 +18,10 @@ class Foto extends StatelessWidget {
           height: height,
           child: const Center(child: Icon(Icons.image_not_supported_outlined)),
         );
+    if (path.startsWith('data:image;base64,')) {
+      return Image.memory(base64Decode(path.split(',').last),
+          width: width, height: height, fit: BoxFit.cover, errorBuilder: error);
+    }
     return kIsWeb
         ? Image.network(path,
             width: width,

@@ -7,8 +7,9 @@ import 'detalle_screen.dart';
 class AlertasScreen extends StatelessWidget {
   final List<Alerta> alertas;
   final List<Item> items;
+  final Future<bool> Function()? onGuardar;
 
-  const AlertasScreen({super.key, required this.alertas, required this.items});
+  const AlertasScreen({super.key, required this.alertas, required this.items, this.onGuardar});
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +51,7 @@ class AlertasScreen extends StatelessWidget {
                               context,
                               MaterialPageRoute(
                                 builder: (_) =>
-                                    DetalleScreen(item: item, todos: items),
+                                    DetalleScreen(item: item, todos: items, onGuardar: onGuardar),
                               ),
                             ),
                   ),

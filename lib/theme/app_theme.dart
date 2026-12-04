@@ -61,6 +61,13 @@ class AppTheme {
           borderSide: BorderSide(color: scheme.primary, width: 2),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+      ),
       navigationBarTheme: NavigationBarThemeData(
         indicatorColor: ucbDorado,
         backgroundColor: dark ? const Color(0xFF111A2E) : Colors.white,

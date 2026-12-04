@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../services/preferencias_service.dart';
 import '../widgets/animados.dart';
 import '../widgets/tarjeta.dart';
 
@@ -45,8 +46,16 @@ class PerfilScreen extends StatelessWidget {
               secondary: const Icon(Icons.dark_mode_outlined),
               title: const Text('Modo oscuro'),
               value: oscuro,
-              onChanged: (activo) => temaNotifier.value =
-                  activo ? ThemeMode.dark : ThemeMode.light,
+              subtitle: const Text('Tu preferencia se conserva al reiniciar.'),
+              onChanged: (activo) async {
+                final modo = activo ? ThemeMode.dark : ThemeMode.light;
+                final ok = await PreferenciasService.guardarTema(modo);
+                if (ok) { temaNotifier.value = modo; }
+                else if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('No se pudo guardar el tema.')));
+                }
+              },
             ),
           ),
         ],
