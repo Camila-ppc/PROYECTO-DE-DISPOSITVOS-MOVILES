@@ -8,11 +8,13 @@ import 'package:ucb_perdidos/services/preferencias_service.dart';
 void main() {
   const clave = 'ucb_perdidos_datos_v1';
   const respaldo = 'ucb_perdidos_datos_respaldo_v1';
-  Item objeto(String id) => Item(id: id, titulo: 'Llaves', descripcion: '', lugar: '', encontrado: true);
+  Item objeto(String id) => Item(
+      id: id, titulo: 'Llaves', descripcion: '', lugar: '', encontrado: true);
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('recupera copia anterior si el principal está dañado', () async {
     expect(await StorageService.guardar([objeto('1')], []), isTrue);
-    expect(await StorageService.guardar([objeto('1'), objeto('2')], []), isTrue);
+    expect(
+        await StorageService.guardar([objeto('1'), objeto('2')], []), isTrue);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(clave, 'JSON inválido');
     final datos = await StorageService.cargar();

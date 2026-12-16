@@ -126,7 +126,8 @@ class NubeService {
     final prefs = await SharedPreferences.getInstance();
     var id = prefs.getString(_claveId);
     if (id == null || id.isEmpty) {
-      id = 'd${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(1 << 30)}';
+      id =
+          'd${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(1 << 30)}';
       await prefs.setString(_claveId, id);
     }
     return id;

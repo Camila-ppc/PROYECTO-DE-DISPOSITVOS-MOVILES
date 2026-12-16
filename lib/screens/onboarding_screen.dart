@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import '../services/preferencias_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/onboarding_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animados.dart';
 import '../widgets/lupa_animada.dart';
@@ -28,19 +29,16 @@ const _paginas = [
 
 /// Bienvenida de 3 pantallas. Se muestra la primera vez que se abre la app
 /// (y desde Perfil → "Ver tutorial").
-class OnboardingScreen extends StatefulWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   final bool desdePerfil;
   const OnboardingScreen({super.key, this.desdePerfil = false});
 
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _pc = PageController();
-  int _pagina = 0;
-
-  bool get _ultima => _pagina == _paginas.length - 1;
 
   @override
   void dispose() {
@@ -49,8 +47,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Future<void> _terminar() async {
-    await PreferenciasService.marcarOnboardingVisto();
-    if (!mounted) return;
+    final terminado = await ref.read(onboardingProvider.notifier).terminar();
+    if (!mounted || !terminado) return;
     if (widget.desdePerfil) {
       Navigator.pop(context);
     } else {
@@ -59,7 +57,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _siguiente() {
-    if (_ultima) {
+    if (ref.read(onboardingProvider) == _paginas.length - 1) {
       _terminar();
     } else {
       _pc.nextPage(
@@ -69,7 +67,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
-  Widget _indicador() {
+  Widget _indicador(int pagina) {
     final cs = Theme.of(context).colorScheme;
     const segmento = 34.0;
     return Container(
@@ -84,7 +82,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           AnimatedPositioned(
             duration: const Duration(milliseconds: 300),
             curve: Curves.easeOutCubic,
-            left: segmento * _pagina,
+            left: segmento * pagina,
             child: Container(
               width: segmento,
               height: 10,
@@ -101,6 +99,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pagina = ref.watch(onboardingProvider);
+    final ultima = pagina == _paginas.length - 1;
     final tema = Theme.of(context);
     return Scaffold(
       body: SafeArea(
@@ -114,9 +114,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(8, 8, 12, 0),
                     child: Opacity(
-                      opacity: _ultima ? 0 : 1,
+                      opacity: ultima ? 0 : 1,
                       child: TextButton(
-                        onPressed: _ultima ? null : _terminar,
+                        onPressed: ultima ? null : _terminar,
                         child: const Text('Omitir'),
                       ),
                     ),
@@ -126,7 +126,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   child: PageView.builder(
                     controller: _pc,
                     itemCount: _paginas.length,
-                    onPageChanged: (i) => setState(() => _pagina = i),
+                    onPageChanged: ref.read(onboardingProvider.notifier).ir,
                     itemBuilder: (_, i) => LayoutBuilder(
                       builder: (context, caja) => SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -151,8 +151,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                       height: 1.4,
-                                      color:
-                                          tema.colorScheme.onSurfaceVariant),
+                                      color: tema.colorScheme.onSurfaceVariant),
                                 ),
                               ],
                             ),
@@ -162,13 +161,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                   ),
                 ),
-                _indicador(),
+                _indicador(pagina),
                 const SizedBox(height: 22),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(28, 0, 28, 24),
                   child: SizedBox(
                     width: double.infinity,
-                    child: _ultima
+                    child: ultima
                         ? FilledButton.icon(
                             onPressed: _siguiente,
                             icon: const Icon(Icons.check),

@@ -6,7 +6,7 @@ import 'ia_service.dart';
 import 'texto_util.dart';
 
 /// Busca posibles coincidencias entre objetos perdidos y encontrados.
-/// Usa Gemini y, si no está disponible o falla, un cálculo local por palabras.
+/// Usa la IA configurada y, si no está disponible o falla, un cálculo local por palabras.
 class MatchService {
   static const int umbral = 50; // mínimo para mostrar una coincidencia
   static const int umbralLocal = 45;
@@ -91,7 +91,10 @@ class MatchService {
       final texto = await IaService.generarJson(
         sistema: _sistema,
         usuario: jsonEncode({
-          'nuevo': {'tipo': nuevo.encontrado ? 'encontrado' : 'perdido', ...resumen(nuevo)},
+          'nuevo': {
+            'tipo': nuevo.encontrado ? 'encontrado' : 'perdido',
+            ...resumen(nuevo)
+          },
           'candidatos': [for (final c in elegidos) resumen(c, conId: true)],
         }),
       );

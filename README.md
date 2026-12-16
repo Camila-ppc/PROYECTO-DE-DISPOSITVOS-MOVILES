@@ -1,6 +1,10 @@
 # UCB Perdidos
 App móvil (Flutter) para reportar y encontrar objetos perdidos en la universidad, con IA.
 
+El estado se gestiona con Riverpod. Ver [arquitectura y pruebas](MIGRACION_RIVERPOD.md) y [guía de defensa](RIVERPOD_EXPLICADO.txt).
+
+**Para ver los reportes que ya existen en Supabase**, seguí la [guía de reconexión](GUIA_NUBE.md). El ZIP incluye `env.example.json` como plantilla. La configuración del proyecto del equipo se tiene que pasar a Flutter al compilar o ejecutar.
+
 ## Qué hace
 - **Publicar** un objeto perdido o encontrado, con foto opcional de la cámara o la galería. El lugar se puede escribir en el reporte.
 - **OCR local (ML Kit, Android):** al elegir la foto se lee el texto (marca, nombre en un carnet, serie). Funciona sin internet.
@@ -23,11 +27,13 @@ flutter run --dart-define=GEMINI_API_KEY=tu-clave
 
 Opcional: `--dart-define=GEMINI_MODEL=gemini-3.5-flash-lite` (es el modelo por defecto).
 
+También se puede usar OpenAI configurando únicamente `OPENAI_API_KEY` para la IA y, si se desea, `OPENAI_MODEL`. Gemini tiene prioridad si se configuran ambas claves. Sin claves de IA se puede publicar manualmente y usar la comparación local.
+
 > Una clave dentro de un APK se puede extraer. Para la demo está bien; en producción
 > las llamadas a Gemini deben pasar por un backend.
 
 ## Límites actuales
-- Los datos viven en **cada teléfono** (no se comparten entre usuarios). Para eso hace falta un backend o Firebase.
+- Sin configuración de Supabase, los datos viven en **cada teléfono**.
 - Los avisos son **dentro de la app**, no notificaciones push del sistema (también requieren backend).
 - El OCR con ML Kit solo funciona en Android.
 
@@ -49,6 +55,6 @@ flutter run --dart-define-from-file=env.json
 - [x] IA real (Gemini) para describir la foto y elegir categoría
 - [x] Coincidencias perdido <-> encontrado con IA
 - [x] Guardado local, avisos en la app, filtros por categoría
-- [ ] Backend / base de datos compartida entre usuarios
+- [x] Base compartida opcional con Supabase
 - [ ] Notificaciones push
 - [ ] Login con correo universitario

@@ -2,7 +2,8 @@ import '../models/item.dart';
 import 'texto_util.dart';
 
 class BusquedaService {
-  static List<Item> buscar(List<Item> items, String texto, {String? categoria}) {
+  static List<Item> buscar(List<Item> items, String texto,
+      {String? categoria}) {
     final consulta = normalizar(texto);
 
     return items.where((item) {

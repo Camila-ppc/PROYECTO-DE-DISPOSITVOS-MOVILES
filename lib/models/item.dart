@@ -35,8 +35,8 @@ class Item {
   final String textoOcr; // texto leído en la foto con ML Kit
   final String categoria;
   final String autorId; // celular que lo publicó (avisos entre celulares)
-  bool reclamado;
-  List<Coincidencia> coincidencias;
+  final bool reclamado;
+  final List<Coincidencia> coincidencias;
 
   Item({
     required this.id,
@@ -54,7 +54,50 @@ class Item {
     List<Coincidencia>? coincidencias,
     DateTime? fecha,
   })  : fecha = fecha ?? DateTime.now(),
-        coincidencias = coincidencias ?? <Coincidencia>[];
+        coincidencias =
+            List.unmodifiable(coincidencias ?? const <Coincidencia>[]);
+
+  // Distingue entre conservar un campo opcional y borrarlo con null.
+  static const _conservar = Object();
+
+  Item copyWith({
+    String? id,
+    String? titulo,
+    String? descripcion,
+    String? lugar,
+    bool? encontrado,
+    Object? fotoPath = _conservar,
+    DateTime? fecha,
+    Object? pregunta = _conservar,
+    Object? respuesta = _conservar,
+    String? textoOcr,
+    String? categoria,
+    String? autorId,
+    bool? reclamado,
+    List<Coincidencia>? coincidencias,
+  }) =>
+      Item(
+        id: id ?? this.id,
+        titulo: titulo ?? this.titulo,
+        descripcion: descripcion ?? this.descripcion,
+        lugar: lugar ?? this.lugar,
+        encontrado: encontrado ?? this.encontrado,
+        fotoPath: identical(fotoPath, _conservar)
+            ? this.fotoPath
+            : fotoPath as String?,
+        fecha: fecha ?? this.fecha,
+        pregunta: identical(pregunta, _conservar)
+            ? this.pregunta
+            : pregunta as String?,
+        respuesta: identical(respuesta, _conservar)
+            ? this.respuesta
+            : respuesta as String?,
+        textoOcr: textoOcr ?? this.textoOcr,
+        categoria: categoria ?? this.categoria,
+        autorId: autorId ?? this.autorId,
+        reclamado: reclamado ?? this.reclamado,
+        coincidencias: coincidencias ?? this.coincidencias,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,

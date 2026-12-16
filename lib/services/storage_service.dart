@@ -14,7 +14,30 @@ class DatosGuardados {
   final List<Item> items;
   final List<Alerta> alertas;
   final bool recuperado;
-  const DatosGuardados(this.items, this.alertas, {this.recuperado = false});
+  // Los indicadores de la sesión no forman parte del JSON guardado.
+  final bool errorGuardado;
+
+  DatosGuardados(List<Item> items, List<Alerta> alertas,
+      {this.recuperado = false, this.errorGuardado = false})
+      : items = List.unmodifiable(items),
+        alertas = List.unmodifiable(alertas);
+
+  DatosGuardados._(
+      this.items, this.alertas, this.recuperado, this.errorGuardado);
+
+  DatosGuardados copyWith(
+          {List<Item>? items,
+          List<Alerta>? alertas,
+          bool? recuperado,
+          bool? errorGuardado}) =>
+      DatosGuardados._(
+        items == null ? this.items : List.unmodifiable(items),
+        alertas == null ? this.alertas : List.unmodifiable(alertas),
+        recuperado ?? this.recuperado,
+        errorGuardado ?? this.errorGuardado,
+      );
+
+  Item? buscar(String id) => items.where((item) => item.id == id).firstOrNull;
 }
 
 /// Guarda las publicaciones en el teléfono para que no se pierdan al cerrar
@@ -27,8 +50,14 @@ class StorageService {
   static DatosGuardados _decodificar(String texto) {
     final json = jsonDecode(texto) as Map<String, dynamic>;
     return DatosGuardados(
-      [for (final i in json['items'] as List) Item.fromJson(i as Map<String, dynamic>)],
-      [for (final a in json['alertas'] as List) Alerta.fromJson(a as Map<String, dynamic>)],
+      [
+        for (final i in json['items'] as List)
+          Item.fromJson(i as Map<String, dynamic>)
+      ],
+      [
+        for (final a in json['alertas'] as List)
+          Alerta.fromJson(a as Map<String, dynamic>)
+      ],
     );
   }
 
@@ -38,13 +67,15 @@ class StorageService {
     final principal = prefs.getString(_clave);
     final respaldo = prefs.getString(_respaldo);
     if (principal == null && respaldo == null) {
-      return const DatosGuardados([], []);
+      return DatosGuardados([], []);
     }
     for (final texto in [principal, respaldo]) {
       if (texto == null) continue;
       try {
         final datos = _decodificar(texto);
-        if (texto != principal) return DatosGuardados(datos.items, datos.alertas, recuperado: true);
+        if (texto != principal) {
+          return DatosGuardados(datos.items, datos.alertas, recuperado: true);
+        }
         return datos;
       } catch (_) {
         // Intentar la copia anterior sin borrar los datos originales.
@@ -66,12 +97,17 @@ class StorageService {
       });
       if (anterior != null) {
         var valido = false;
-        try { _decodificar(anterior); valido = true; } catch (_) {}
+        try {
+          _decodificar(anterior);
+          valido = true;
+        } catch (_) {}
         if (valido && !await prefs.setString(_respaldo, anterior)) return false;
       }
       final ok = await prefs.setString(_clave, texto);
       if (ok && prefs.getString(_respaldo) == null) {
-        try { await prefs.setString(_respaldo, texto); } catch (_) {}
+        try {
+          await prefs.setString(_respaldo, texto);
+        } catch (_) {}
       }
       return ok;
     } catch (_) {
@@ -95,7 +131,9 @@ class StorageService {
     if (kIsWeb) {
       final bytes = await foto.readAsBytes();
       // Limitar el tamaño para no agotar la cuota del navegador.
-      if (bytes.length > 1024 * 1024) throw const FormatException('Foto demasiado grande');
+      if (bytes.length > 1024 * 1024) {
+        throw const FormatException('Foto demasiado grande');
+      }
       return 'data:image;base64,${base64Encode(bytes)}';
     }
     final base = await getApplicationDocumentsDirectory();

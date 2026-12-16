@@ -1,35 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
 import '../models/tiempo.dart';
-import '../services/verificacion_service.dart';
+import '../providers/reportes_provider.dart';
+import '../providers/coincidencias_provider.dart';
 import '../widgets/animados.dart';
 import '../widgets/estado_chip.dart';
 import '../widgets/item_imagen.dart';
 import '../widgets/pista_coincidencia.dart';
 import '../widgets/tarjeta.dart';
 
-class DetalleScreen extends StatefulWidget {
-  final Item item;
-  final Future<bool> Function()? onGuardar;
+class DetalleScreen extends ConsumerWidget {
+  final String itemId;
+  const DetalleScreen({super.key, required this.itemId});
 
-  /// Todas las publicaciones, para mostrar las coincidencias.
-  final List<Item> todos;
-
-  const DetalleScreen({super.key, required this.item, this.todos = const [], this.onGuardar});
-
-  @override
-  State<DetalleScreen> createState() => _DetalleScreenState();
-}
-
-class _DetalleScreenState extends State<DetalleScreen> {
-  bool _verificando = false;
-
-  Item get it => widget.item;
-
-  // ---------- lógica (la tuya, sin cambios) ----------
-  Future<void> _reclamar() async {
-    final ctrl = TextEditingController();
+  Future<void> _reclamar(BuildContext context, WidgetRef ref, Item it) async {
+    var texto = '';
     final tienePregunta = it.pregunta != null && it.pregunta!.isNotEmpty;
 
     final respuesta = await showDialog<String>(
@@ -46,7 +33,7 @@ class _DetalleScreenState extends State<DetalleScreen> {
             if (tienePregunta) ...[
               const SizedBox(height: 12),
               TextField(
-                controller: ctrl,
+                onChanged: (valor) => texto = valor,
                 decoration: const InputDecoration(labelText: 'Tu respuesta'),
               ),
             ],
@@ -57,49 +44,31 @@ class _DetalleScreenState extends State<DetalleScreen> {
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancelar')),
           FilledButton(
-            onPressed: () => Navigator.pop(context, ctrl.text),
+            onPressed: () => Navigator.pop(context, texto),
             child: const Text('Verificar'),
           ),
         ],
       ),
     );
-    ctrl.dispose();
-
-    if (respuesta == null || !mounted) return;
-    setState(() => _verificando = true);
-    final ok = !tienePregunta ||
-        await VerificacionService.respuestaCorrecta(
-          pregunta: it.pregunta!,
-          esperada: it.respuesta ?? '',
-          dada: respuesta,
-        );
-    if (!mounted) return;
-    if (ok) {
-      it.reclamado = true;
-      final guardado = await widget.onGuardar?.call() ?? true;
-      if (!guardado) {
-        it.reclamado = false;
-        if (!mounted) return;
-        setState(() => _verificando = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo guardar el reclamo. Reintenta.')));
-        return;
-      }
-    }
-    if (!mounted) return;
-    setState(() => _verificando = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-            ok ? '✅ Verificado, objeto reclamado' : '❌ Respuesta incorrecta')));
+    if (respuesta == null || !context.mounted) return;
+    final resultado =
+        await ref.read(reclamoProvider(itemId).notifier).verificar(respuesta);
+    if (!context.mounted) return;
+    final mensaje = switch (resultado) {
+      ResultadoReclamo.verificado => '✅ Verificado, objeto reclamado',
+      ResultadoReclamo.incorrecto => '❌ Respuesta incorrecta',
+      ResultadoReclamo.fallo => 'No se pudo guardar el reclamo. Reintenta.',
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  // ---------- diseño ----------
-  Widget _coincidencias() {
+  Widget _coincidencias(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final filas = <Widget>[];
     var n = 0;
-    for (final c in it.coincidencias) {
-      final otro = widget.todos.where((x) => x.id == c.itemId).firstOrNull;
+    for (final c in ref.watch(relacionadasProvider(itemId))) {
+      final otro = ref.watch(reporteProvider(c.itemId));
       if (otro == null) continue;
       filas.add(Entrada(
         indice: n++,
@@ -113,7 +82,7 @@ class _DetalleScreenState extends State<DetalleScreen> {
               TextButton(
                 onPressed: () => Navigator.push(
                   context,
-                  rutaSuave(DetalleScreen(item: otro, todos: widget.todos, onGuardar: widget.onGuardar)),
+                  rutaSuave(DetalleScreen(itemId: otro.id)),
                 ),
                 child: const Text('Abrir reporte'),
               ),
@@ -147,8 +116,11 @@ class _DetalleScreenState extends State<DetalleScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
+    final it = ref.watch(reporteProvider(itemId));
+    if (it == null) return Scaffold(appBar: AppBar());
+    final verificando = ref.watch(reclamoProvider(itemId));
     final f = it.fecha;
     return Scaffold(
       appBar: AppBar(title: Text(it.titulo)),
@@ -224,20 +196,21 @@ class _DetalleScreenState extends State<DetalleScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _verificando ? null : _reclamar,
-                  icon: _verificando
+                  onPressed:
+                      verificando ? null : () => _reclamar(context, ref, it),
+                  icon: verificando
                       ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : const Icon(Icons.verified_user),
                   label:
-                      Text(_verificando ? 'Verificando…' : 'Es mío, reclamar'),
+                      Text(verificando ? 'Verificando…' : 'Es mío, reclamar'),
                 ),
               ),
             ),
           ],
-          _coincidencias(),
+          _coincidencias(context, ref),
         ],
       ),
     );
