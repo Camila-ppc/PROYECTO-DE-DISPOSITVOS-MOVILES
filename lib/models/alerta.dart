@@ -5,7 +5,7 @@ class Alerta {
   final String itemId; // objeto que se abre al tocar el aviso
   final int puntaje;
   final DateTime fecha;
-  bool leida;
+  final bool leida;
 
   Alerta({
     required this.id,
@@ -15,6 +15,23 @@ class Alerta {
     DateTime? fecha,
     this.leida = false,
   }) : fecha = fecha ?? DateTime.now();
+
+  Alerta copyWith({
+    String? id,
+    String? mensaje,
+    String? itemId,
+    int? puntaje,
+    DateTime? fecha,
+    bool? leida,
+  }) =>
+      Alerta(
+        id: id ?? this.id,
+        mensaje: mensaje ?? this.mensaje,
+        itemId: itemId ?? this.itemId,
+        puntaje: puntaje ?? this.puntaje,
+        fecha: fecha ?? this.fecha,
+        leida: leida ?? this.leida,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,

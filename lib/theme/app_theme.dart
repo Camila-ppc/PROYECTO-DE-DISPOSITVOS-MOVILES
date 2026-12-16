@@ -7,9 +7,6 @@ const ucbDorado = Color(0xFFFFC20E);
 const textoSobreDorado = Color(0xFF2B2000);
 const anchoContenido = 720.0;
 
-/// Modo claro / oscuro (se cambia desde el Perfil). Por defecto sigue al teléfono.
-final ValueNotifier<ThemeMode> temaNotifier = ValueNotifier(ThemeMode.system);
-
 Color colorTarjeta(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
         ? const Color(0xFF172036)
@@ -64,7 +61,8 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ),

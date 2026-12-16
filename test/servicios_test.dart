@@ -62,7 +62,8 @@ void main() {
         _item('2', 'Camisa roja', cat: 'Ropa'),
       ];
       expect(BusquedaService.buscar(items, 'camara').map((i) => i.id), ['1']);
-      expect(BusquedaService.buscar(items, '', categoria: 'Ropa').map((i) => i.id),
+      expect(
+          BusquedaService.buscar(items, '', categoria: 'Ropa').map((i) => i.id),
           ['2']);
       expect(BusquedaService.buscar(items, '').length, 2);
     });
@@ -71,10 +72,9 @@ void main() {
   group('modelo y guardado', () {
     test('Item se convierte a JSON y vuelve igual', () {
       final original = _item('7', 'Llaves', cat: 'Llaves', lugar: 'Biblioteca')
-        ..reclamado = true
-        ..coincidencias = [
-          const Coincidencia(itemId: '8', puntaje: 77, motivo: 'Llavero rojo'),
-        ];
+          .copyWith(reclamado: true, coincidencias: [
+        const Coincidencia(itemId: '8', puntaje: 77, motivo: 'Llavero rojo'),
+      ]);
       final copia = Item.fromJson(
           jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>);
       expect(copia.titulo, 'Llaves');
@@ -111,7 +111,8 @@ void main() {
     final distinto =
         _item('3', 'Llaves de auto', encontrado: true, cat: 'Llaves');
 
-    test('sin IA usa palabras en común y solo compara tipos contrarios', () async {
+    test('sin IA usa palabras en común y solo compara tipos contrarios',
+        () async {
       IaService.claveParaPruebas = '';
       final otroPerdido = _item('4', 'Mochila azul', desc: 'Totto');
       final r = await MatchService.buscar(
@@ -123,7 +124,10 @@ void main() {
     test('no propone objetos ya reclamados', () async {
       IaService.claveParaPruebas = '';
       final reclamado = _item('5', 'Mochila azul',
-          encontrado: true, desc: 'Totto', cat: 'Mochilas y bolsos', reclamado: true);
+          encontrado: true,
+          desc: 'Totto',
+          cat: 'Mochilas y bolsos',
+          reclamado: true);
       expect(await MatchService.buscar(perdido, [perdido, reclamado]), isEmpty);
     });
 
@@ -140,7 +144,8 @@ void main() {
             }),
             200,
           ));
-      final r = await MatchService.buscar(perdido, [perdido, parecido, distinto]);
+      final r =
+          await MatchService.buscar(perdido, [perdido, parecido, distinto]);
       expect(r.length, 1);
       expect(r.single.itemId, '2');
       expect(r.single.puntaje, 90);
@@ -150,7 +155,8 @@ void main() {
     test('si la IA falla vuelve al cálculo local', () async {
       IaService.claveParaPruebas = 'clave';
       IaService.cliente = MockClient((_) async => http.Response('error', 500));
-      final r = await MatchService.buscar(perdido, [perdido, parecido, distinto]);
+      final r =
+          await MatchService.buscar(perdido, [perdido, parecido, distinto]);
       expect(r.map((c) => c.itemId), ['2']);
     });
   });
@@ -160,7 +166,9 @@ void main() {
       IaService.claveParaPruebas = '';
       expect(
         await VerificacionService.respuestaCorrecta(
-            pregunta: '¿Color?', esperada: 'Azúl oscuro', dada: ' azul OSCURO '),
+            pregunta: '¿Color?',
+            esperada: 'Azúl oscuro',
+            dada: ' azul OSCURO '),
         isTrue,
       );
     });

@@ -1,41 +1,17 @@
 import 'package:flutter/material.dart';
-import '../models/item.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/coincidencias_provider.dart';
+import 'detalle_screen.dart';
 import '../theme/app_theme.dart';
 import '../widgets/animados.dart';
 import '../widgets/icono_destacado.dart';
 import '../widgets/pista_coincidencia.dart';
 import '../widgets/tarjeta.dart';
 
-/// Par de reportes de un objeto perdido y uno encontrado.
-class ParCoincidencia {
-  final Item perdido;
-  final Item encontrado;
-  final Coincidencia coincidencia;
-  const ParCoincidencia(this.perdido, this.encontrado, this.coincidencia);
+class CoincidenciasScreen extends ConsumerWidget {
+  const CoincidenciasScreen({super.key});
 
-  static List<ParCoincidencia> calcular(List<Item> items) {
-    final porId = {for (final i in items) i.id: i};
-    final res = <ParCoincidencia>[];
-    for (final p in items.where((i) => !i.encontrado && !i.reclamado)) {
-      for (final c in p.coincidencias) {
-        final e = porId[c.itemId];
-        if (e == null || !e.encontrado || e.reclamado) continue;
-        res.add(ParCoincidencia(p, e, c));
-      }
-    }
-    res.sort(
-        (a, b) => b.coincidencia.puntaje.compareTo(a.coincidencia.puntaje));
-    return res;
-  }
-}
-
-class CoincidenciasScreen extends StatelessWidget {
-  final List<Item> items;
-  final void Function(Item) onAbrir;
-  const CoincidenciasScreen(
-      {super.key, required this.items, required this.onAbrir});
-
-  Widget _tarjeta(ParCoincidencia par, int i) {
+  Widget _tarjeta(BuildContext context, ParCoincidencia par, int i) {
     return Entrada(
       indice: i,
       child: Tarjeta(
@@ -71,11 +47,13 @@ class CoincidenciasScreen extends StatelessWidget {
               runSpacing: 4,
               children: [
                 FilledButton(
-                  onPressed: () => onAbrir(par.encontrado),
+                  onPressed: () => Navigator.push(context,
+                      rutaSuave(DetalleScreen(itemId: par.encontrado.id))),
                   child: const Text('Abrir reporte encontrado'),
                 ),
                 OutlinedButton(
-                  onPressed: () => onAbrir(par.perdido),
+                  onPressed: () => Navigator.push(context,
+                      rutaSuave(DetalleScreen(itemId: par.perdido.id))),
                   child: const Text('Abrir reporte perdido'),
                 ),
               ],
@@ -87,9 +65,9 @@ class CoincidenciasScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tema = Theme.of(context);
-    final lista = ParCoincidencia.calcular(items);
+    final lista = ref.watch(coincidenciasProvider);
     return SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -128,7 +106,8 @@ class CoincidenciasScreen extends StatelessWidget {
                   ),
                 )
               else
-                for (var i = 0; i < lista.length; i++) _tarjeta(lista[i], i),
+                for (var i = 0; i < lista.length; i++)
+                  _tarjeta(context, lista[i], i),
             ],
           ),
         ),

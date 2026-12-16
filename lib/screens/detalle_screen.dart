@@ -1,126 +1,82 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
+import '../widgets/perfil/dialogo_datos.dart';
+import '../providers/perfil_provider.dart';
 import '../models/tiempo.dart';
-import '../services/verificacion_service.dart';
+import '../providers/reportes_provider.dart';
+import '../providers/coincidencias_provider.dart';
 import '../widgets/animados.dart';
 import '../widgets/estado_chip.dart';
 import '../widgets/item_imagen.dart';
 import '../widgets/pista_coincidencia.dart';
 import '../widgets/tarjeta.dart';
 
-class DetalleScreen extends StatefulWidget {
-  final Item item;
-  final Future<bool> Function()? onGuardar;
+class DetalleScreen extends ConsumerWidget {
+  final String itemId;
+  const DetalleScreen({super.key, required this.itemId});
 
-  /// Todas las publicaciones, para mostrar las coincidencias.
-  final List<Item> todos;
-
-  const DetalleScreen({super.key, required this.item, this.todos = const [], this.onGuardar});
-
-  @override
-  State<DetalleScreen> createState() => _DetalleScreenState();
-}
-
-class _DetalleScreenState extends State<DetalleScreen> {
-  bool _verificando = false;
-
-  Item get it => widget.item;
-
-  // ---------- lógica (la tuya, sin cambios) ----------
-  Future<void> _reclamar() async {
-    final ctrl = TextEditingController();
-    final tienePregunta = it.pregunta != null && it.pregunta!.isNotEmpty;
-
-    final respuesta = await showDialog<String>(
+  Future<void> _reclamar(BuildContext context, WidgetRef ref, Item it) async {
+    final perfil = await ref.read(perfilProvider.future);
+    if (!context.mounted) return;
+    final datos = await showDialog<Datos>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Verificar que es tuyo'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(tienePregunta
-                ? it.pregunta!
-                : 'Este objeto no tiene pregunta de verificación.'),
-            if (tienePregunta) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: ctrl,
-                decoration: const InputDecoration(labelText: 'Tu respuesta'),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, ctrl.text),
-            child: const Text('Verificar'),
-          ),
-        ],
+      builder: (_) => DialogoDatos(
+        titulo: 'Verificar que es tuyo',
+        boton: 'Verificar',
+        pregunta: (it.pregunta ?? '').isEmpty ? null : it.pregunta,
+        nombre: perfil.nombre,
+        contacto: perfil.contacto,
       ),
     );
-    ctrl.dispose();
-
-    if (respuesta == null || !mounted) return;
-    setState(() => _verificando = true);
-    final ok = !tienePregunta ||
-        await VerificacionService.respuestaCorrecta(
-          pregunta: it.pregunta!,
-          esperada: it.respuesta ?? '',
-          dada: respuesta,
-        );
-    if (!mounted) return;
-    if (ok) {
-      it.reclamado = true;
-      final guardado = await widget.onGuardar?.call() ?? true;
-      if (!guardado) {
-        it.reclamado = false;
-        if (!mounted) return;
-        setState(() => _verificando = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo guardar el reclamo. Reintenta.')));
-        return;
-      }
-    }
-    if (!mounted) return;
-    setState(() => _verificando = false);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(
-            ok ? '✅ Verificado, objeto reclamado' : '❌ Respuesta incorrecta')));
+    if (datos == null || !context.mounted) return;
+    final resultado = await ref
+        .read(reclamoProvider(itemId).notifier)
+        .verificar(datos.respuesta, por: '${datos.nombre} · ${datos.contacto}');
+    if (!context.mounted) return;
+    final quedan = maxIntentos - (ref.read(intentosProvider)[itemId] ?? 0);
+    final mensaje = switch (resultado) {
+      ResultadoReclamo.verificado => '✅ Verificado, objeto reclamado',
+      ResultadoReclamo.incorrecto =>
+        '❌ Respuesta incorrecta. Intentos restantes: $quedan',
+      ResultadoReclamo.bloqueado =>
+        'Superaste los $maxIntentos intentos para este objeto.',
+      ResultadoReclamo.fallo => 'No se pudo guardar el reclamo. Reintenta.',
+    };
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  // ---------- diseño ----------
-  Widget _coincidencias() {
+  Widget _coincidencias(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final filas = <Widget>[];
     var n = 0;
-    for (final c in it.coincidencias) {
-      final otro = widget.todos.where((x) => x.id == c.itemId).firstOrNull;
+    for (final c in ref.watch(relacionadasProvider(itemId))) {
+      final otro = ref.watch(reporteProvider(c.itemId));
       if (otro == null) continue;
-      filas.add(Entrada(
-        indice: n++,
-        child: Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ReporteComparado(item: otro),
-              const SizedBox(height: 8),
-              PistaCoincidencia(coincidencia: c),
-              TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  rutaSuave(DetalleScreen(item: otro, todos: widget.todos, onGuardar: widget.onGuardar)),
+      filas.add(
+        Entrada(
+          indice: n++,
+          child: Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ReporteComparado(item: otro),
+                const SizedBox(height: 8),
+                PistaCoincidencia(coincidencia: c),
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    rutaSuave(DetalleScreen(itemId: otro.id)),
+                  ),
+                  child: const Text('Abrir reporte'),
                 ),
-                child: const Text('Abrir reporte'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ));
+      );
     }
     if (filas.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -132,11 +88,13 @@ class _DetalleScreenState extends State<DetalleScreen> {
             Icon(Icons.auto_awesome, size: 18, color: cs.primary),
             const SizedBox(width: 6),
             Expanded(
-              child: Text('Posibles coincidencias',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold)),
+              child: Text(
+                'Posibles coincidencias',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
@@ -147,8 +105,11 @@ class _DetalleScreenState extends State<DetalleScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
+    final it = ref.watch(reporteProvider(itemId));
+    if (it == null) return Scaffold(appBar: AppBar());
+    final verificando = ref.watch(reclamoProvider(itemId));
     final f = it.fecha;
     return Scaffold(
       appBar: AppBar(title: Text(it.titulo)),
@@ -157,7 +118,11 @@ class _DetalleScreenState extends State<DetalleScreen> {
         children: [
           Entrada(
             child: ItemImagen(
-                item: it, width: double.infinity, height: 240, radius: 24),
+              item: it,
+              width: double.infinity,
+              height: 240,
+              radius: 24,
+            ),
           ),
           const SizedBox(height: 14),
           Entrada(
@@ -187,8 +152,10 @@ class _DetalleScreenState extends State<DetalleScreen> {
                     Icon(Icons.text_fields, color: cs.primary),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text('Texto en la foto: ${it.textoOcr}',
-                          style: Theme.of(context).textTheme.bodySmall),
+                      child: Text(
+                        'Texto en la foto: ${it.textoOcr}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
                   ],
                 ),
@@ -217,6 +184,29 @@ class _DetalleScreenState extends State<DetalleScreen> {
               ),
             ),
           ),
+          if (it.autorNombre.isNotEmpty || it.reclamadoPor.isNotEmpty)
+            Tarjeta(
+              child: Column(
+                children: [
+                  if (it.autorNombre.isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.person_outline),
+                      title: SelectableText(
+                        '${it.autorNombre} · ${it.autorContacto}',
+                      ),
+                      subtitle: const Text('Publicado por'),
+                    ),
+                  if (it.reclamadoPor.isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: SelectableText(it.reclamadoPor),
+                      subtitle: const Text('Reclamado por'),
+                    ),
+                ],
+              ),
+            ),
           if (it.encontrado && !it.reclamado) ...[
             const SizedBox(height: 6),
             Entrada(
@@ -224,20 +214,23 @@ class _DetalleScreenState extends State<DetalleScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: _verificando ? null : _reclamar,
-                  icon: _verificando
+                  onPressed:
+                      verificando ? null : () => _reclamar(context, ref, it),
+                  icon: verificando
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
                       : const Icon(Icons.verified_user),
-                  label:
-                      Text(_verificando ? 'Verificando…' : 'Es mío, reclamar'),
+                  label: Text(
+                    verificando ? 'Verificando…' : 'Es mío, reclamar',
+                  ),
                 ),
               ),
             ),
           ],
-          _coincidencias(),
+          _coincidencias(context, ref),
         ],
       ),
     );

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../models/item.dart';
-import 'estado_chip.dart';
-import 'icono_destacado.dart';
-import 'item_imagen.dart';
+import 'package:ucb_perdidos/models/item.dart';
+import 'package:ucb_perdidos/widgets/estado_chip.dart';
+import 'package:ucb_perdidos/widgets/icono_destacado.dart';
+import 'package:ucb_perdidos/widgets/item_imagen.dart';
 
 class ReporteComparado extends StatelessWidget {
   final Item item;
@@ -26,8 +26,10 @@ class ReporteComparado extends StatelessWidget {
               const SizedBox(height: 4),
               Text(item.titulo, style: tema.textTheme.titleMedium),
               if (item.lugar.isNotEmpty)
-                Text(item.lugar,
-                    style: TextStyle(color: tema.colorScheme.onSurfaceVariant)),
+                Text(
+                  item.lugar,
+                  style: TextStyle(color: tema.colorScheme.onSurfaceVariant),
+                ),
             ],
           ),
         ),
@@ -60,25 +62,30 @@ class PistaCoincidencia extends StatelessWidget {
               const IconoDestacado(Icons.auto_awesome_outlined),
               const SizedBox(width: 10),
               Expanded(
-                child: Text('${coincidencia.puntaje}% de similitud',
-                    style: tema.textTheme.titleMedium?.copyWith(
-                      color: tema.colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    )),
+                child: Text(
+                  '${coincidencia.puntaje}% de similitud',
+                  style: tema.textTheme.titleMedium?.copyWith(
+                    color: tema.colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 10),
           Text('Por qué se parecen', style: tema.textTheme.titleSmall),
           const SizedBox(height: 4),
-          Text(motivo.isEmpty
-              ? 'No hay un motivo registrado. Revisá las fotos, descripciones y lugares.'
-              : motivo),
+          Text(
+            motivo.isEmpty
+                ? 'No hay un motivo registrado. Revisá las fotos, descripciones y lugares.'
+                : motivo,
+          ),
           const SizedBox(height: 8),
           Text(
             'Tomá el porcentaje como una pista y compará los detalles.',
-            style: tema.textTheme.bodySmall
-                ?.copyWith(color: tema.colorScheme.onSurfaceVariant),
+            style: tema.textTheme.bodySmall?.copyWith(
+              color: tema.colorScheme.onSurfaceVariant,
+            ),
           ),
         ],
       ),

@@ -12,8 +12,11 @@ class Coincidencia {
     this.motivo = '',
   });
 
-  Map<String, dynamic> toJson() =>
-      {'itemId': itemId, 'puntaje': puntaje, 'motivo': motivo};
+  Map<String, dynamic> toJson() => {
+        'itemId': itemId,
+        'puntaje': puntaje,
+        'motivo': motivo,
+      };
 
   factory Coincidencia.fromJson(Map<String, dynamic> j) => Coincidencia(
         itemId: j['itemId'].toString(),
@@ -35,8 +38,11 @@ class Item {
   final String textoOcr; // texto leído en la foto con ML Kit
   final String categoria;
   final String autorId; // celular que lo publicó (avisos entre celulares)
-  bool reclamado;
-  List<Coincidencia> coincidencias;
+  final bool reclamado;
+  final String autorNombre; // quién publicó
+  final String autorContacto; // celular o correo de quien publicó
+  final String reclamadoPor; // nombre y contacto de quien reclamó
+  final List<Coincidencia> coincidencias;
 
   Item({
     required this.id,
@@ -51,10 +57,63 @@ class Item {
     this.categoria = 'Otros',
     this.autorId = '',
     this.reclamado = false,
+    this.autorNombre = '',
+    this.autorContacto = '',
+    this.reclamadoPor = '',
     List<Coincidencia>? coincidencias,
     DateTime? fecha,
   })  : fecha = fecha ?? DateTime.now(),
-        coincidencias = coincidencias ?? <Coincidencia>[];
+        coincidencias = List.unmodifiable(
+          coincidencias ?? const <Coincidencia>[],
+        );
+
+  // Distingue entre conservar un campo opcional y borrarlo con null.
+  static const _conservar = Object();
+
+  Item copyWith({
+    String? id,
+    String? titulo,
+    String? descripcion,
+    String? lugar,
+    bool? encontrado,
+    Object? fotoPath = _conservar,
+    DateTime? fecha,
+    Object? pregunta = _conservar,
+    Object? respuesta = _conservar,
+    String? textoOcr,
+    String? categoria,
+    String? autorId,
+    bool? reclamado,
+    String? autorNombre,
+    String? autorContacto,
+    String? reclamadoPor,
+    List<Coincidencia>? coincidencias,
+  }) =>
+      Item(
+        id: id ?? this.id,
+        titulo: titulo ?? this.titulo,
+        descripcion: descripcion ?? this.descripcion,
+        lugar: lugar ?? this.lugar,
+        encontrado: encontrado ?? this.encontrado,
+        fotoPath: identical(fotoPath, _conservar)
+            ? this.fotoPath
+            : fotoPath as String?,
+        fecha: fecha ?? this.fecha,
+        pregunta: identical(pregunta, _conservar)
+            ? this.pregunta
+            : pregunta as String?,
+        respuesta: identical(respuesta, _conservar)
+            ? this.respuesta
+            : respuesta as String?,
+        textoOcr: textoOcr ?? this.textoOcr,
+        categoria: categoria ?? this.categoria,
+        autorId: autorId ?? this.autorId,
+        reclamado: reclamado ?? this.reclamado,
+        autorNombre: autorNombre ?? this.autorNombre,
+        autorContacto: autorContacto ?? this.autorContacto,
+        reclamadoPor: reclamadoPor ?? this.reclamadoPor,
+        coincidencias: coincidencias ?? this.coincidencias,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -70,6 +129,9 @@ class Item {
         'categoria': categoria,
         'autorId': autorId,
         'reclamado': reclamado,
+        'autorNombre': autorNombre,
+        'autorContacto': autorContacto,
+        'reclamadoPor': reclamadoPor,
         'coincidencias': [for (final c in coincidencias) c.toJson()],
       };
 
@@ -87,6 +149,9 @@ class Item {
         categoria: categoriaValida(j['categoria'] as String?),
         autorId: (j['autorId'] ?? '').toString(),
         reclamado: j['reclamado'] == true,
+        autorNombre: (j['autorNombre'] ?? '').toString(),
+        autorContacto: (j['autorContacto'] ?? '').toString(),
+        reclamadoPor: (j['reclamadoPor'] ?? '').toString(),
         coincidencias: [
           for (final c in (j['coincidencias'] as List? ?? const []))
             Coincidencia.fromJson(c as Map<String, dynamic>),

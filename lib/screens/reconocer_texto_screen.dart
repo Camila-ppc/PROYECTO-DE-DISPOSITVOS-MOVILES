@@ -1,112 +1,40 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../providers/ocr_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/icono_destacado.dart';
 import '../widgets/tarjeta.dart';
 
-class ReconocerTextoScreen extends StatefulWidget {
+class ReconocerTextoScreen extends ConsumerWidget {
   const ReconocerTextoScreen({super.key});
 
-  @override
-  State<ReconocerTextoScreen> createState() => _ReconocerTextoScreenState();
-}
-
-class _ReconocerTextoScreenState extends State<ReconocerTextoScreen> {
-  // Este canal conecta la pantalla con ML Kit en MainActivity.kt.
-  static const _canalOcr = MethodChannel('ucb_perdidos/ocr');
-  final _selector = ImagePicker();
-  XFile? _foto;
-  bool _eligiendo = false;
-  bool _leyendo = false;
-  String _texto = '';
-  String? _mensaje;
-
-  bool get _ocupado => _eligiendo || _leyendo;
-
-  Future<void> _seleccionarFoto(ImageSource origen) async {
-    if (_ocupado) return;
-    setState(() => _eligiendo = true);
-    try {
-      final foto = await _selector.pickImage(
-        source: origen,
-        maxWidth: 2560,
-        maxHeight: 2560,
-      );
-      if (!mounted || foto == null) return;
-      setState(() {
-        _foto = foto;
-        _texto = '';
-        _mensaje = null;
-      });
-    } on PlatformException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _mensaje = error.code.startsWith('camera_access')
-            ? 'No hay acceso a la cámara. Elegí una foto de la galería o habilitá la cámara en Ajustes.'
-            : 'No se pudo abrir la foto. Volvé a intentar o elegí otra.';
-      });
-    } on MissingPluginException {
-      if (!mounted) return;
-      setState(() => _mensaje =
-          'El selector de fotos no está disponible en este dispositivo.');
-    } finally {
-      if (mounted) setState(() => _eligiendo = false);
-    }
-  }
-
-  Future<void> _reconocerTexto() async {
-    final foto = _foto;
-    if (foto == null || _ocupado) return;
-    setState(() {
-      _leyendo = true;
-      _mensaje = null;
-    });
-    try {
-      final resultado =
-          await _canalOcr.invokeMethod<String>('reconocerTexto', foto.path);
-      if (!mounted) return;
-      setState(() {
-        _texto = resultado?.trim() ?? '';
-        if (_texto.isEmpty) {
-          _mensaje =
-              'No se detectó texto. Tomá o elegí una foto con buena luz y con las letras de cerca.';
-        }
-      });
-    } on PlatformException {
-      if (!mounted) return;
-      setState(() => _mensaje =
-          'No se pudo leer la imagen. Volvé a intentar o elegí otra foto.');
-    } on MissingPluginException {
-      if (!mounted) return;
-      setState(
-          () => _mensaje = 'La lectura de fotos está disponible en Android.');
-    } finally {
-      if (mounted) setState(() => _leyendo = false);
-    }
-  }
-
-  Future<void> _copiarTexto() async {
+  Future<void> _copiarTexto(BuildContext context, String texto) async {
     String mensaje;
     try {
-      await Clipboard.setData(ClipboardData(text: _texto));
+      await Clipboard.setData(ClipboardData(text: texto));
       mensaje = 'Texto copiado.';
     } on PlatformException {
       mensaje =
           'No se pudo copiar. Mantené presionado el texto para seleccionarlo.';
     }
-    if (!mounted) return;
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
   @override
-  Widget build(BuildContext context) {
-    final foto = _foto;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = ocrProvider(FlujoOcr.independiente);
+    final lectura = ref.watch(provider);
+    final control = ref.read(provider.notifier);
+    final foto = lectura.foto;
+    final texto = lectura.texto;
     final tema = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Reconocer texto')),
@@ -138,27 +66,28 @@ class _ReconocerTextoScreenState extends State<ReconocerTextoScreen> {
                       OutlinedButton.icon(
                         icon: const Icon(Icons.photo_camera_outlined),
                         label: const Text('Tomar foto'),
-                        onPressed: _ocupado
+                        onPressed: lectura.ocupado
                             ? null
-                            : () => _seleccionarFoto(ImageSource.camera),
+                            : () => control.seleccionar(ImageSource.camera),
                       ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.photo_library_outlined),
                         label: const Text('Elegir foto de la galería'),
-                        onPressed: _ocupado
+                        onPressed: lectura.ocupado
                             ? null
-                            : () => _seleccionarFoto(ImageSource.gallery),
+                            : () => control.seleccionar(ImageSource.gallery),
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.text_fields),
                         label: const Text('Leer texto de la foto'),
-                        onPressed:
-                            foto == null || _ocupado ? null : _reconocerTexto,
+                        onPressed: foto == null || lectura.ocupado
+                            ? null
+                            : control.reconocer,
                       ),
                     ],
                   ),
                 ),
-                if (_leyendo) ...[
+                if (lectura.leyendo) ...[
                   const SizedBox(height: 8),
                   const LinearProgressIndicator(
                       semanticsLabel: 'Leyendo texto de la foto'),
@@ -167,11 +96,11 @@ class _ReconocerTextoScreenState extends State<ReconocerTextoScreen> {
                       liveRegion: true,
                       child: const Text('Leyendo texto de la foto…')),
                 ],
-                if (_mensaje != null) ...[
+                if (lectura.mensaje != null) ...[
                   const SizedBox(height: 12),
-                  Semantics(liveRegion: true, child: Text(_mensaje!)),
+                  Semantics(liveRegion: true, child: Text(lectura.mensaje!)),
                 ],
-                if (_texto.isNotEmpty)
+                if (texto.isNotEmpty)
                   Tarjeta(
                     margin: const EdgeInsets.only(top: 12),
                     child: Column(
@@ -182,9 +111,11 @@ class _ReconocerTextoScreenState extends State<ReconocerTextoScreen> {
                         TextButton.icon(
                           icon: const Icon(Icons.copy),
                           label: const Text('Copiar texto'),
-                          onPressed: _ocupado ? null : _copiarTexto,
+                          onPressed: lectura.ocupado
+                              ? null
+                              : () => _copiarTexto(context, texto),
                         ),
-                        SelectableText(_texto),
+                        SelectableText(texto),
                       ],
                     ),
                   ),

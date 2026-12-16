@@ -1,6 +1,7 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import 'package:ucb_perdidos/core/theme/app_theme.dart';
 
 /// Lupa dibujada: lente transparente, aro oscuro y mango dorado.
 class LupaPintada extends StatelessWidget {
@@ -124,8 +125,11 @@ class _IlustracionOnboardingState extends State<IlustracionOnboarding>
                 color: Colors.white.withAlpha(235),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(Icons.photo_camera_outlined,
-                  size: 46, color: ucbAzulOscuro),
+              child: const Icon(
+                Icons.photo_camera_outlined,
+                size: 46,
+                color: ucbAzulOscuro,
+              ),
             ),
           ),
           Positioned(
@@ -144,8 +148,11 @@ class _IlustracionOnboardingState extends State<IlustracionOnboarding>
             top: 70,
             child: Transform.scale(
               scale: 1 + 0.1 * math.sin(2 * math.pi * (t01 * 3)),
-              child: const Icon(Icons.notifications_active,
-                  color: ucbDorado, size: 84),
+              child: const Icon(
+                Icons.notifications_active,
+                color: ucbDorado,
+                size: 84,
+              ),
             ),
           ),
           Positioned(
@@ -157,9 +164,13 @@ class _IlustracionOnboardingState extends State<IlustracionOnboarding>
                 color: Colors.green.shade500,
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: const Text('92%',
-                  style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text(
+                '92%',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
         ];

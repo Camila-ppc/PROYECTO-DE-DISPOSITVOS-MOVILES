@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import '../models/item.dart';
-import 'ia_service.dart';
-import 'texto_util.dart';
+import 'package:ucb_perdidos/models/item.dart';
+import 'package:ucb_perdidos/services/ia_service.dart';
+import 'package:ucb_perdidos/core/utils/texto_util.dart';
 
 /// Busca posibles coincidencias entre objetos perdidos y encontrados.
-/// Usa Gemini y, si no está disponible o falla, un cálculo local por palabras.
+/// Usa la IA configurada y, si no está disponible o falla, un cálculo local por palabras.
 class MatchService {
   static const int umbral = 50; // mínimo para mostrar una coincidencia
   static const int umbralLocal = 45;
@@ -28,8 +28,12 @@ class MatchService {
 
   /// Objetos del tipo contrario que todavía no fueron reclamados.
   static List<Item> candidatos(Item nuevo, List<Item> todos) => todos
-      .where((o) =>
-          o.id != nuevo.id && o.encontrado != nuevo.encontrado && !o.reclamado)
+      .where(
+        (o) =>
+            o.id != nuevo.id &&
+            o.encontrado != nuevo.encontrado &&
+            !o.reclamado,
+      )
       .toList();
 
   static String _texto(Item i) => '${i.titulo} ${i.descripcion} ${i.textoOcr}';
@@ -58,9 +62,9 @@ class MatchService {
   }
 
   static List<Coincidencia> buscarLocal(Item nuevo, List<Item> todos) {
-    final r = [
-      for (final o in candidatos(nuevo, todos)) puntuarLocal(nuevo, o),
-    ].where((c) => c.puntaje >= umbralLocal).toList()
+    final r = [for (final o in candidatos(nuevo, todos)) puntuarLocal(nuevo, o)]
+        .where((c) => c.puntaje >= umbralLocal)
+        .toList()
       ..sort((a, b) => b.puntaje.compareTo(a.puntaje));
     return r;
   }
@@ -71,9 +75,12 @@ class MatchService {
     if (!IaService.disponible) return buscarLocal(nuevo, todos);
 
     // A la IA le mandamos solo los más parecidos para gastar menos.
-    lista.sort((a, b) => puntuarLocal(nuevo, b)
-        .puntaje
-        .compareTo(puntuarLocal(nuevo, a).puntaje));
+    lista.sort(
+      (a, b) => puntuarLocal(
+        nuevo,
+        b,
+      ).puntaje.compareTo(puntuarLocal(nuevo, a).puntaje),
+    );
     final elegidos = lista.take(maxCandidatos).toList();
 
     Map<String, dynamic> resumen(Item i, {bool conId = false}) => {
@@ -91,7 +98,10 @@ class MatchService {
       final texto = await IaService.generarJson(
         sistema: _sistema,
         usuario: jsonEncode({
-          'nuevo': {'tipo': nuevo.encontrado ? 'encontrado' : 'perdido', ...resumen(nuevo)},
+          'nuevo': {
+            'tipo': nuevo.encontrado ? 'encontrado' : 'perdido',
+            ...resumen(nuevo),
+          },
           'candidatos': [for (final c in elegidos) resumen(c, conId: true)],
         }),
       );
@@ -111,11 +121,13 @@ class MatchService {
       if (!idsValidos.contains(id)) continue;
       final puntaje = (e['puntaje'] as num).round().clamp(0, 100).toInt();
       if (puntaje < umbral) continue;
-      r.add(Coincidencia(
-        itemId: id,
-        puntaje: puntaje,
-        motivo: (e['motivo'] ?? '').toString().trim(),
-      ));
+      r.add(
+        Coincidencia(
+          itemId: id,
+          puntaje: puntaje,
+          motivo: (e['motivo'] ?? '').toString().trim(),
+        ),
+      );
     }
     r.sort((a, b) => b.puntaje.compareTo(a.puntaje));
     return r;

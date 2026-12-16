@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../models/item.dart';
+import 'package:ucb_perdidos/models/item.dart';
 
 class EstadoChip extends StatelessWidget {
   final Item item;
@@ -36,9 +36,14 @@ class EstadoChip extends StatelessWidget {
           Icon(ic, size: 13, color: c),
           const SizedBox(width: 4),
           Flexible(
-            child: Text(t,
-                style: TextStyle(
-                    color: c, fontSize: 12, fontWeight: FontWeight.w700)),
+            child: Text(
+              t,
+              style: TextStyle(
+                color: c,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ],
       ),

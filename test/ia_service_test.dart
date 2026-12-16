@@ -28,6 +28,7 @@ void main() {
 
   tearDown(() {
     IaService.claveParaPruebas = null;
+    IaService.openAIParaPruebas = null;
     IaService.cliente = http.Client();
   });
 
@@ -38,8 +39,10 @@ void main() {
     IaService.cliente = MockClient((req) async {
       enviada = req;
       return http.Response(
-        _respuestaGemini(
-            {'titulo': 'Mochila azul', 'descripcion': 'Marca Totto, con llavero.'}),
+        _respuestaGemini({
+          'titulo': 'Mochila azul',
+          'descripcion': 'Marca Totto, con llavero.'
+        }),
         200,
       );
     });
@@ -65,18 +68,52 @@ void main() {
   });
 
   test('traduce errores de Gemini a mensajes claros', () {
-    expect(() => IaService.interpretar(403, ''),
-        throwsA(isA<IaException>()));
+    expect(() => IaService.interpretar(403, ''), throwsA(isA<IaException>()));
     expect(
         () => IaService.interpretar(
             400, '{"error":{"message":"API key not valid"}}'),
-        throwsA(isA<IaException>()
-            .having((e) => e.mensaje, 'mensaje', contains('API key not valid'))));
-    expect(() => IaService.interpretar(429, ''),
-        throwsA(isA<IaException>()));
-    expect(() => IaService.interpretar(500, ''),
-        throwsA(isA<IaException>()));
+        throwsA(isA<IaException>().having(
+            (e) => e.mensaje, 'mensaje', contains('API key not valid'))));
+    expect(() => IaService.interpretar(429, ''), throwsA(isA<IaException>()));
+    expect(() => IaService.interpretar(500, ''), throwsA(isA<IaException>()));
     expect(() => IaService.interpretar(200, '{"candidates": []}'),
         throwsA(isA<IaException>()));
+  });
+
+  test('OpenAI opcional envía imagen y OCR, y acepta consultas de solo texto',
+      () async {
+    IaService.claveParaPruebas = '';
+    IaService.openAIParaPruebas = 'prueba';
+    final solicitudes = <http.Request>[];
+    IaService.cliente = MockClient((req) async {
+      solicitudes.add(req);
+      final contenido = solicitudes.length == 1
+          ? {'titulo': 'Termo', 'categoria': 'Otros'}
+          : {'coincide': true};
+      return http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {'content': jsonEncode(contenido)}
+              },
+            ],
+          }),
+          200);
+    });
+    expect(IaService.nombre, 'OpenAI');
+    expect((await IaService.describirFoto(foto, textoOcr: 'UCB'))['titulo'],
+        'Termo');
+    final texto = await IaService.generarJson(
+        sistema: 'Devuelve JSON', usuario: 'Comparar');
+    expect(jsonDecode(texto)['coincide'], isTrue);
+    expect(solicitudes, hasLength(2));
+    expect(solicitudes.first.body, contains('data:image/png;base64,'));
+    expect(solicitudes.first.body, contains('UCB'));
+    expect(solicitudes.last.body, isNot(contains('image_url')));
+    for (final req in solicitudes) {
+      expect(req.url.host, 'api.openai.com');
+      expect(req.headers.containsKey('x-goog-api-key'), isFalse);
+      expect(req.headers.containsKey('Authorization'), isTrue);
+    }
   });
 }

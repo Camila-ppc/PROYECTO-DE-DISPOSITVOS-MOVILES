@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:ucb_perdidos/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ucb_perdidos/screens/reconocer_texto_screen.dart';
 
 void main() {
@@ -19,12 +21,14 @@ void main() {
   );
 
   Future<void> abrirGaleria(WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: ReconocerTextoScreen()));
+    await tester.pumpWidget(
+        const ProviderScope(child: MaterialApp(home: ReconocerTextoScreen())));
     await tester.tap(find.text('Elegir foto de la galería'));
     await tester.pumpAndSettle();
   }
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({'ucb_onboarding_visto': true});
     // Simulamos el selector y ML Kit para probar la pantalla sin un teléfono.
     mensajero.setMockMethodCallHandler(selector, (_) async => foto);
   });
@@ -41,7 +45,8 @@ void main() {
       expect(llamada.arguments['source'], ImageSource.camera.index);
       throw PlatformException(code: 'camera_access_denied');
     });
-    await tester.pumpWidget(const PerdidosApp());
+    await tester.pumpWidget(const ProviderScope(child: PerdidosApp()));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Reconocer texto'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tomar foto'));

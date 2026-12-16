@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../models/categorias.dart';
-import '../models/item.dart';
-import 'foto.dart';
+import 'package:ucb_perdidos/models/categorias.dart';
+import 'package:ucb_perdidos/models/item.dart';
+import 'package:ucb_perdidos/widgets/foto.dart';
 
 /// Foto del objeto; si no tiene, muestra el ícono de su categoría.
 class ItemImagen extends StatelessWidget {
@@ -30,8 +30,11 @@ class ItemImagen extends StatelessWidget {
               height: height,
               color: c.primary.withAlpha(28),
               alignment: Alignment.center,
-              child: Icon(iconoCategoria(item.categoria),
-                  size: (height ?? 64) * 0.45, color: c.primary),
+              child: Icon(
+                iconoCategoria(item.categoria),
+                size: (height ?? 64) * 0.45,
+                color: c.primary,
+              ),
             ),
     );
   }

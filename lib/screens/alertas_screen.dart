@@ -1,18 +1,17 @@
 import 'package:flutter/material.dart';
-import '../models/alerta.dart';
-import '../models/item.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/alertas_provider.dart';
+import '../providers/reportes_provider.dart';
 import 'detalle_screen.dart';
 
 /// Avisos de posibles coincidencias entre reportes.
-class AlertasScreen extends StatelessWidget {
-  final List<Alerta> alertas;
-  final List<Item> items;
-  final Future<bool> Function()? onGuardar;
-
-  const AlertasScreen({super.key, required this.alertas, required this.items, this.onGuardar});
+class AlertasScreen extends ConsumerWidget {
+  const AlertasScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final alertas = ref.watch(alertasProvider);
+    final items = ref.watch(porIdProvider);
     final esquema = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Avisos')),
@@ -31,7 +30,7 @@ class AlertasScreen extends StatelessWidget {
               itemCount: alertas.length,
               itemBuilder: (_, i) {
                 final a = alertas[i];
-                final item = items.where((x) => x.id == a.itemId).firstOrNull;
+                final item = items[a.itemId];
                 return Card(
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -50,8 +49,7 @@ class AlertasScreen extends StatelessWidget {
                         : () => Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) =>
-                                    DetalleScreen(item: item, todos: items, onGuardar: onGuardar),
+                                builder: (_) => DetalleScreen(itemId: a.itemId),
                               ),
                             ),
                   ),

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'ia_service.dart';
-import 'texto_util.dart';
+import 'package:ucb_perdidos/services/ia_service.dart';
+import 'package:ucb_perdidos/core/utils/texto_util.dart';
 
 /// Decide si la respuesta del dueño coincide con la que dejó quien encontró
 /// el objeto. Tolera tildes, mayúsculas, errores de ortografía y sinónimos

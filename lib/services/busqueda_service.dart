@@ -1,8 +1,12 @@
-import '../models/item.dart';
-import 'texto_util.dart';
+import 'package:ucb_perdidos/models/item.dart';
+import 'package:ucb_perdidos/core/utils/texto_util.dart';
 
 class BusquedaService {
-  static List<Item> buscar(List<Item> items, String texto, {String? categoria}) {
+  static List<Item> buscar(
+    List<Item> items,
+    String texto, {
+    String? categoria,
+  }) {
     final consulta = normalizar(texto);
 
     return items.where((item) {

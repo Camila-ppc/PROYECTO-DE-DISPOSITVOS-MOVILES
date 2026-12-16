@@ -1,0 +1,324 @@
+UCB PERDIDOS
+Guía para defender la migración a Riverpod
+Universidad Católica Boliviana · Programación de Dispositivos Móviles
+
+IDEA PARA ABRIR LA DEFENSA
+
+«Cuando alguien reclama una mochila, el detalle muestra que fue reclamada,
+el resumen de Inicio cambia y la mochila deja de aparecer en Coincidencias.
+Las tres pantallas observan el mismo reporte. Una sola operación guarda el
+cambio y Riverpod avisa a las partes de la interfaz que dependen de él».
+
+Para mostrarlo, empezá por lib/main.dart, seguí con reportes_provider.dart
+y terminá en detalle_screen.dart. Los archivos que terminan en _provider.dart
+están en lib/providers/ y las pantallas en lib/screens/.
+
+
+1. QUÉ SIGNIFICA CADA CONCEPTO
+
+Estado
+Es la información que puede cambiar mientras usás la aplicación. El texto
+«mochila», la pestaña seleccionada y la lista de avisos son estados. Algunos
+duran lo que dura una pantalla. Otros deben sobrevivir al cierre de la app.
+
+Riverpod
+Es la biblioteca que usamos para administrar ese estado y las dependencias
+entre las partes de la app. Por ejemplo, al cambiar el texto de búsqueda,
+Riverpod vuelve a calcular qué reportes se deben mostrar. El algoritmo de
+búsqueda sigue en lib/services/busqueda_service.dart.
+
+Provider
+Es una declaración que indica cómo obtener un valor o un controlador. La
+declaración puede estar al comienzo de un archivo. Su valor se guarda en el
+contenedor de la aplicación. Por eso dos pruebas pueden usar la misma
+declaración y tener datos completamente separados.
+
+En alertas_provider.dart hay un ejemplo de estado derivado.
+
+    final pendientesProvider =
+        Provider((ref) => ref.watch(alertasProvider).where((a) => !a.leida).length);
+
+Para saber cuántos avisos faltan por leer basta contar los que tienen leida
+en false. Así evitamos mantener y actualizar un segundo contador a mano.
+
+ProviderScope
+Es el widget que crea el contenedor para los widgets descendientes. En
+lib/main.dart abarca toda la aplicación, incluidas las rutas de Navigator.
+
+    runApp(const ProviderScope(child: PerdidosApp()));
+
+El contenedor vive en memoria. Para recuperar datos al día siguiente usamos
+StorageService y PreferenciasService, que trabajan con SharedPreferences.
+
+Notifier y NotifierProvider
+Un Notifier define el valor inicial en build() y ofrece métodos para cambiar
+su estado. NotifierProvider permite obtener ese valor y su controlador. En
+navegacion_provider.dart el índice inicial es 0.
+
+    class Navegacion extends Notifier<int> {
+      @override
+      int build() => 0;
+
+      void seleccionar(int indice) => state = indice;
+    }
+
+Inicio usa 0, Coincidencias usa 1 y Perfil usa 2. La barra de navegación y
+el contenido leen el mismo índice.
+
+AsyncNotifier y AsyncNotifierProvider
+Un AsyncNotifier permite que el valor inicial dependa de una tarea que tarda,
+por ejemplo leer los reportes del teléfono. También admite acciones después
+de la carga. En reportes_provider.dart, Reportes extiende
+AsyncNotifier<DatosGuardados> y ofrece crear, actualizar, reclamar y reintentar.
+
+    Future<DatosGuardados> build() => ref.watch(cargarDatosProvider)();
+
+AsyncValue
+Representa el resultado observable de una operación asíncrona. En la primera
+lectura de reportes pueden ocurrir tres situaciones.
+
+    AsyncLoading     Se muestra el indicador de carga.
+    AsyncData        Hay datos disponibles, aunque la lista esté vacía.
+    AsyncError       La carga falló y se ofrece Reintentar.
+
+Una lista vacía es una lectura correcta. Si las dos copias están dañadas,
+confundir el error con una lista vacía podría hacer que se sobrescriban los
+reportes. Por eso se bloquea la publicación hasta recuperar una lectura válida.
+
+Al fallar una escritura ya puede haber datos visibles. Para ese caso usamos
+un mensaje del formulario, un aviso del reclamo o el indicador errorGuardado.
+Esto permite conservar los datos que ya se habían cargado.
+
+
+2. QUÉ HACE REF
+
+ref.watch obtiene el valor y registra una dependencia. Si el valor cambia,
+Riverpod vuelve a evaluar la parte que lo observa. En home_screen.dart se usa
+
+    final tab = ref.watch(navegacionProvider);
+
+ref.read obtiene el valor actual sin mantener una suscripción. Es útil para
+ejecutar una acción al tocar un botón. En perfil_screen.dart se usa
+
+    final ok = await ref.read(temaProvider.notifier).cambiar(modo);
+
+El sufijo .notifier permite llamar al controlador. Observar temaProvider
+entrega el estado del tema. Leer temaProvider.notifier entrega el objeto que
+sabe cómo guardar un nuevo modo.
+
+ref.listen reacciona a un cambio mediante una función. En publish_screen.dart
+escuchamos el título y la descripción. Cuando la IA completa un campo vacío,
+la función actualiza su TextEditingController. Si el texto ya coincide, deja
+el cursor donde está.
+
+select permite observar solo una parte del valor. En Inicio se observa la
+cantidad de parejas para el indicador de la barra.
+
+    ref.watch(coincidenciasProvider.select((pares) => pares.length))
+
+ref.onDispose registra una tarea de limpieza. En sincronizacion_provider.dart
+aparece ref.onDispose(timer.cancel). Cuando se destruye el provider deja de
+ejecutarse el temporizador.
+
+ref.mounted indica si el provider continúa activo. Una respuesta de la cámara
+puede llegar cuando la persona ya salió del formulario. Antes de escribir el
+resultado comprobamos ref.mounted. En las pantallas comprobamos mounted o
+context.mounted antes de usar la interfaz después de esperar una operación.
+
+
+3. QUÉ WIDGET ELEGIMOS
+
+ConsumerWidget sirve para una pantalla que necesita leer providers y no tiene
+recursos visuales propios que liberar. Perfil, Avisos, Coincidencias, Detalle
+y Reconocer texto son ejemplos. Su build recibe BuildContext y WidgetRef.
+
+ConsumerStatefulWidget conserva un objeto ConsumerState con acceso a ref y
+al ciclo de vida de Flutter. Inicio libera el controlador de búsqueda y el de
+desplazamiento. Publicación libera sus campos y focos. El tutorial libera el
+PageController. El paso del formulario y la página actual viven en Riverpod.
+
+Consumer delimita una parte más pequeña de la interfaz. La campana de Inicio
+lo usa para observar el número de avisos pendientes.
+
+IlustracionOnboarding sigue siendo StatefulWidget porque maneja una animación
+local. La animación se detiene cuando se destruye su controlador.
+
+
+4. ANTES Y DESPUÉS EN NUESTRO PROYECTO
+
+Ejemplo A. Cambiar de pestaña en home_screen.dart
+
+Antes
+    onDestinationSelected: (i) => setState(() => _tab = i),
+
+Ahora
+    onDestinationSelected: ref.read(navegacionProvider.notifier).seleccionar,
+
+El widget sigue dibujando la barra y AnimatedSwitcher. El índice se administra
+en Navegacion y también se puede modificar desde «Revisar coincidencias».
+
+Ejemplo B. Reclamar un objeto
+
+Antes, Detalle modificaba el objeto que también tenía Inicio.
+    it.reclamado = true;
+
+Si fallaba el guardado se revertía a mano. Ahora Detalle recibe itemId y lee
+el reporte vigente.
+    final it = ref.watch(reporteProvider(itemId));
+
+En reportes_provider.dart se prepara una lista nueva.
+    item.id == original.id ? item.copyWith(reclamado: true) : item,
+
+Si se guarda correctamente, el estado compartido pasa a contener esa copia.
+Si falla, el reporte anterior sigue disponible para otro intento.
+
+Ejemplo C. Cambiar de tema
+
+Antes, en app_theme.dart había un valor global.
+    final ValueNotifier<ThemeMode> temaNotifier = ValueNotifier(ThemeMode.system);
+
+Ahora, en main.dart, PerdidosApp consulta
+    final tema = ref.watch(temaProvider);
+
+Y MaterialApp recibe
+    themeMode: tema.value ?? ThemeMode.system,
+
+El color y la tipografía siguen definidos en lib/theme/app_theme.dart. El
+interruptor de Perfil elige claro u oscuro. El modo inicial sigue al teléfono
+si no hay una preferencia guardada.
+
+Ejemplo D. Guardar un reporte
+
+Antes, PublishScreen necesitaba que Inicio le entregara onGuardar. Ahora
+Publicacion arma el Item a partir del borrador y llama a
+
+    final ok = await ref.read(reportesProvider.notifier).crear(item);
+
+Si el disco falla se conserva el ID y continúa visible el borrador. Se puede
+reintentar sin volver a escribir. Para cambiar la foto se regresa al paso uno.
+
+
+5. RECORRIDO PARA MOSTRAR EN CLASE
+
+1) Abrí la app con un perfil de prueba. En la primera ejecución aparece el
+   tutorial. Desde Perfil se lo puede abrir otra vez.
+2) Publicá «Mochila azul» como perdida. Usá «Biblioteca» como lugar.
+3) Publicá «Mochila azul» como encontrada, en Biblioteca, y agregá una
+   pregunta sobre el color de un detalle. Elegí la misma categoría.
+4) Mostrá el porcentaje, los dos reportes y el motivo. Con el cálculo local,
+   la coincidencia de palabras, categoría y lugar puede llegar al 100 %.
+5) Revisá la campana y volvé a Inicio. Filtrá por tipo, escribí un texto
+   inexistente y pulsá Limpiar filtros.
+6) Abrí el objeto encontrado. Probá una respuesta incorrecta y después la
+   correcta. Mostrá cómo cambian Detalle, Inicio y Coincidencias.
+7) Activá el modo oscuro y reiniciá la app para enseñar la persistencia.
+8) Para la demostración opcional de cámara, usá una etiqueta sin información
+   personal. La demostración entre teléfonos requiere la nube configurada.
+
+En el APK debug generado sin claves, la búsqueda y la verificación funcionan
+localmente. El OCR se ejecuta en Android. Para mostrar la IA remota o la nube
+hay que utilizar una compilación con la configuración de prueba del equipo.
+
+
+6. VEINTE PREGUNTAS DEL DOCENTE Y SUS RESPUESTAS
+
+01. ¿Qué problema justificó migrar?
+    Inicio concentraba listas, guardado, filtros, búsquedas y red. Detalle
+    modificaba referencias compartidas. Separar las responsabilidades nos
+    permite comprobar cada operación y mantener las pantallas actualizadas.
+
+02. ¿Dónde vive la fuente de verdad?
+    reportesProvider expone DatosGuardados con items y alertas. Las vistas
+    filtradas, el resumen y el contador se calculan a partir de esos datos.
+
+03. ¿Qué diferencia hay entre Provider y NotifierProvider?
+    Provider permite obtener o calcular un valor. NotifierProvider también
+    expone un controlador con métodos que pueden cambiar el estado.
+
+04. ¿Por qué Reportes es AsyncNotifier?
+    Primero espera la lectura desde el teléfono. Después acepta altas,
+    cambios y reclamos. AsyncValue permite mostrar el progreso y los errores.
+
+05. ¿Qué se perdería al quitar ProviderScope?
+    Los consumidores dejarían de encontrar el contenedor común de la app.
+    En una prueba de lógica usamos ProviderContainer.test() directamente.
+
+06. ¿Cuándo usarías watch, read y listen?
+    watch para mostrar la pestaña actual, read para cambiarla al tocar la
+    barra y listen para reflejar una sugerencia de IA en un campo editable.
+
+07. ¿Para qué sirve select?
+    Permite que el indicador de la barra observe la cantidad de pares. Si
+    solo cambia el motivo y se mantiene el número, esa dependencia conserva
+    su valor.
+
+08. ¿Por qué quedaron widgets con estado?
+    TextEditingController, ScrollController, PageController y FocusNode tienen
+    un ciclo de vida visual. La pantalla que los crea debe liberarlos.
+
+09. ¿Qué evita copyWith?
+    Evita cambiar el objeto que todavía está viendo otra pantalla. Produce
+    una copia con los campos solicitados y conserva los demás, incluido el ID.
+
+10. ¿Cómo mantienen la compatibilidad con los datos anteriores?
+    Se conservaron toJson, fromJson, los nombres de las claves de preferencias,
+    las fechas y los campos opcionales. Los indicadores de la sesión quedan
+    fuera del JSON de los reportes.
+
+11. ¿Qué pasa si llegan dos escrituras casi juntas?
+    Reportes.actualizar las pone en una cola. La segunda transformación usa
+    el resultado de la primera. Un fallo permite continuar con la siguiente.
+
+12. ¿Cómo se evita publicar dos veces?
+    El borrador mantiene el mismo identificador. guardando y publicado
+    bloquean envíos repetidos. Reportes.crear también comprueba el ID.
+
+13. ¿Qué significa autoDispose en el formulario?
+    Al quedar sin oyentes se libera su estado temporal. Atrás entre pasos
+    conserva el borrador porque la pantalla sigue abierta.
+
+14. ¿Por qué el OCR usa family?
+    Una misma declaración crea instancias independientes para publicacion e
+    independiente. Cada una conserva su propia foto, texto y mensajes.
+
+15. ¿Se invoca dos veces ML Kit para publicar con IA?
+    La selección inicia una lectura. La sugerencia y el guardado esperan
+    el mismo Future. El único MethodChannel de Dart está en OcrService.
+
+16. ¿Cómo deciden qué sugerir y cuándo avisar?
+    MatchService considera objetos opuestos sin reclamar. El mínimo local
+    es 45 y el de IA es 50. Un aviso requiere al menos 70 puntos. Los pares
+    visibles se ordenan por puntaje de mayor a menor.
+
+17. ¿Qué sucede si falla internet?
+    Se puede publicar en el teléfono. La comparación y la verificación
+    disponen de métodos locales. Una sugerencia fallida permite editar
+    manualmente. La nube vuelve a intentar la sincronización cuando está activa.
+
+18. ¿Cómo evitan dos temporizadores o descargas simultáneas?
+    Los consumidores comparten sincronizacionProvider. Un Future representa
+    el ciclo en curso y ref.onDispose cancela el reloj de cinco segundos.
+    En test/sincronizacion_provider_test.dart avanzamos el reloj con pump.
+
+19. ¿Cómo resuelven un conflicto entre celulares?
+    Se compara la firma JSON con la última versión conocida. Si el teléfono
+    no cambió se acepta la remota. Si cambiaron ambos se unen coincidencias
+    por ID y se conserva cualquier reclamo. El autor se identifica por dispositivo.
+
+20. ¿Qué demuestra una prueba con sustitución de dependencias?
+    Podemos conseguir que guardarDatosProvider falle una vez y luego funcione
+    sin dañar el teléfono. Comprobamos el reintento y los datos conservados.
+    Las pruebas con clientes HTTP y canales simulados requieren complementarse
+    con pruebas de cámara, cuentas de IA y dos equipos físicos.
+
+
+PARA REPRODUCIR LA VALIDACIÓN
+
+    flutter pub get
+    dart format lib test
+    flutter analyze
+    flutter test
+    flutter build apk --debug
+
+El inventario de cambios, los diagramas, las versiones, los resultados y las
+comprobaciones pendientes están en MIGRACION_RIVERPOD.md.

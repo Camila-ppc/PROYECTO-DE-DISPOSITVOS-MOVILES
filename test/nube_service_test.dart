@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -21,7 +22,7 @@ Item objeto(String id, {String autorId = ''}) => Item(
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'ucb_onboarding_visto': true});
     NubeService.urlParaPruebas = 'https://demo.supabase.co/';
     NubeService.claveParaPruebas = 'sb_publishable_demo';
   });
@@ -95,8 +96,7 @@ void main() {
       return http.Response('{}', 200);
     });
 
-    final url = await NubeService.subirFoto(
-        Uint8List.fromList([1, 2, 3]),
+    final url = await NubeService.subirFoto(Uint8List.fromList([1, 2, 3]),
         mime: 'image/png');
 
     expect(url,
@@ -130,16 +130,21 @@ void main() {
 
   testWidgets('el tutorial avanza hasta Empezar', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(home: OnboardingScreen(desdePerfil: true)),
+      const ProviderScope(
+          child: MaterialApp(home: OnboardingScreen(desdePerfil: true))),
     );
     expect(find.text('Encuentra lo que perdiste'), findsOneWidget);
 
     await tester.tap(find.text('Siguiente'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
     expect(find.text('La IA hace el trabajo'), findsOneWidget);
 
     await tester.tap(find.text('Siguiente'));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
     expect(find.text('Te avisamos al instante'), findsOneWidget);
     expect(find.text('Empezar'), findsOneWidget);
   });

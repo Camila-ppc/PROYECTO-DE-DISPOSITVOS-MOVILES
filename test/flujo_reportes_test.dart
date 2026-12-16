@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ucb_perdidos/main.dart';
+import 'package:ucb_perdidos/providers/servicios_provider.dart';
 import 'package:ucb_perdidos/models/item.dart';
 import 'package:ucb_perdidos/screens/publish_screen.dart';
 import 'package:ucb_perdidos/services/ia_service.dart';
@@ -21,7 +23,7 @@ Future<void> tocar(WidgetTester tester, String etiqueta) async {
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'ucb_onboarding_visto': true});
     IaService.claveParaPruebas = '';
   });
   tearDown(() => IaService.claveParaPruebas = null);
@@ -48,7 +50,7 @@ void main() {
           encontrado: false,
         ),
       ], []);
-      await tester.pumpWidget(const PerdidosApp());
+      await tester.pumpWidget(const ProviderScope(child: PerdidosApp()));
       await tester.pumpAndSettle();
       await tocar(tester, 'Publicar');
       await tocar(tester, 'Continuar a datos');
@@ -90,7 +92,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      await tester.pumpWidget(const PerdidosApp());
+      await tester.pumpWidget(const ProviderScope(child: PerdidosApp()));
       await tester.pumpAndSettle();
       final buscador = find.widgetWithText(TextField, 'Buscar un objeto');
       await tester.enterText(buscador, 'paraguas');
@@ -103,6 +105,8 @@ void main() {
       await tocar(tester, 'Limpiar filtros');
 
       expect(tester.widget<TextField>(buscador).controller!.text, isEmpty);
+      await tester.scrollUntilVisible(find.text('Todas las categorías'), 150,
+          scrollable: find.byType(Scrollable).first);
       expect(find.text('Todas las categorías'), findsOneWidget);
       await tocar(tester, 'Encontrados');
       expect(find.text('Mochila azul perdida'), findsNothing);
@@ -125,22 +129,26 @@ void main() {
   testWidgets('un guardado fallido permite reintentar con el mismo borrador',
       (tester) async {
     final intentos = <Item>[];
-    await tester.pumpWidget(MaterialApp(
-      home: Builder(
-        builder: (context) => TextButton(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute<Item>(
-              builder: (_) => PublishScreen(onGuardar: (item) async {
-                intentos.add(item);
-                return intentos.length == 2;
-              }),
+    await tester.pumpWidget(ProviderScope(
+        overrides: [
+          guardarDatosProvider.overrideWithValue((items, avisos) async {
+            intentos.add(items.single);
+            return intentos.length == 2;
+          }),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<String>(
+                  builder: (_) => const PublishScreen(),
+                ),
+              ),
+              child: const Text('Abrir publicación'),
             ),
           ),
-          child: const Text('Abrir publicación'),
-        ),
-      ),
-    ));
+        )));
     await tocar(tester, 'Abrir publicación');
     await tocar(tester, 'Lo perdí');
     await tocar(tester, 'Continuar a datos');
