@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/item.dart';
+import 'package:ucb_perdidos/models/item.dart';
 
 /// Base de datos compartida (Supabase) para que varios celulares vean los
 /// mismos reportes. Usa solo la API REST, sin paquetes extra.
@@ -47,7 +47,8 @@ class NubeService {
       final res = await cliente
           .get(
             Uri.parse(
-                '$_url/rest/v1/items?select=data&order=updated_at.desc&limit=500'),
+              '$_url/rest/v1/items?select=data&order=updated_at.desc&limit=500',
+            ),
             headers: _cabeceras,
           )
           .timeout(_espera);
@@ -57,7 +58,8 @@ class NubeService {
       for (final fila in filas) {
         try {
           items.add(
-              Item.fromJson((fila as Map)['data'] as Map<String, dynamic>));
+            Item.fromJson((fila as Map)['data'] as Map<String, dynamic>),
+          );
         } catch (_) {
           // Un reporte dañado no debe tumbar a los demás.
         }
@@ -104,11 +106,7 @@ class NubeService {
       final res = await cliente
           .post(
             Uri.parse('$_url/storage/v1/object/fotos/$nombre'),
-            headers: {
-              ..._cabeceras,
-              'Content-Type': tipo,
-              'x-upsert': 'true',
-            },
+            headers: {..._cabeceras, 'Content-Type': tipo, 'x-upsert': 'true'},
             body: bytes,
           )
           .timeout(const Duration(seconds: 30));

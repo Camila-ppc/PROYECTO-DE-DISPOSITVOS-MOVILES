@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/perfil/mis_datos.dart';
 import '../providers/sincronizacion_provider.dart';
 import '../providers/tema_provider.dart';
 import '../widgets/animados.dart';
@@ -17,23 +18,23 @@ class PerfilScreen extends ConsumerWidget {
     final (titulo, descripcion) = switch (estado) {
       EstadoNube.local => (
           'Solo en este teléfono',
-          'Esta versión se compiló sin la configuración de Supabase.'
+          'Esta versión se compiló sin la configuración de Supabase.',
         ),
       EstadoNube.conectando => (
           'Conectando con Supabase',
-          'Esperando la primera descarga de reportes.'
+          'Esperando la primera descarga de reportes.',
         ),
       EstadoNube.sincronizado => (
           'Datos compartidos',
-          'Los reportes se comparten entre celulares.'
+          'Los reportes se comparten entre celulares.',
         ),
       EstadoNube.errorDescarga => (
           'No se pudo consultar Supabase',
-          'Revisá la conexión y la configuración. Se reintentará automáticamente.'
+          'Revisá la conexión y la configuración. Se reintentará automáticamente.',
         ),
       EstadoNube.pendiente => (
           'Sincronización pendiente',
-          'Hay cambios que aún no se pudieron guardar o subir.'
+          'Hay cambios que aún no se pudieron guardar o subir.',
         ),
     };
     final tema = Theme.of(context);
@@ -66,6 +67,7 @@ class PerfilScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 24),
+          const MisDatos(),
           Tarjeta(
             padding: EdgeInsets.zero,
             child: SwitchListTile(
@@ -77,8 +79,11 @@ class PerfilScreen extends ConsumerWidget {
                 final modo = activo ? ThemeMode.dark : ThemeMode.light;
                 final ok = await ref.read(temaProvider.notifier).cambiar(modo);
                 if (!ok && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                      content: Text('No se pudo guardar el tema.')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('No se pudo guardar el tema.'),
+                    ),
+                  );
                 }
               },
             ),
@@ -87,9 +92,11 @@ class PerfilScreen extends ConsumerWidget {
           Tarjeta(
             padding: EdgeInsets.zero,
             child: ListTile(
-              leading: Icon(estado == EstadoNube.sincronizado
-                  ? Icons.cloud_done_outlined
-                  : Icons.cloud_off_outlined),
+              leading: Icon(
+                estado == EstadoNube.sincronizado
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_off_outlined,
+              ),
               title: Text(titulo),
               subtitle: Text(descripcion),
             ),

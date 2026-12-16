@@ -15,8 +15,10 @@ class Entrada extends StatelessWidget {
       curve: Curves.easeOutCubic,
       builder: (_, v, hijo) => Opacity(
         opacity: v,
-        child:
-            Transform.translate(offset: Offset(0, 24 * (1 - v)), child: hijo),
+        child: Transform.translate(
+          offset: Offset(0, 24 * (1 - v)),
+          child: hijo,
+        ),
       ),
       child: child,
     );
@@ -32,9 +34,10 @@ Route<T> rutaSuave<T>(Widget page) => PageRouteBuilder<T>(
         return FadeTransition(
           opacity: curva,
           child: SlideTransition(
-            position:
-                Tween<Offset>(begin: const Offset(0, 0.06), end: Offset.zero)
-                    .animate(curva),
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.06),
+              end: Offset.zero,
+            ).animate(curva),
             child: child,
           ),
         );

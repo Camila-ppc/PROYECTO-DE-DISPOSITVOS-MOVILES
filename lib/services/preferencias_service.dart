@@ -6,8 +6,10 @@ class PreferenciasService {
   static Future<ThemeMode> cargarTema() async {
     final prefs = await SharedPreferences.getInstance();
     final nombre = prefs.getString(_clave);
-    return ThemeMode.values
-        .firstWhere((m) => m.name == nombre, orElse: () => ThemeMode.system);
+    return ThemeMode.values.firstWhere(
+      (m) => m.name == nombre,
+      orElse: () => ThemeMode.system,
+    );
   }
 
   static const _claveOnboarding = 'ucb_onboarding_visto';
@@ -25,6 +27,32 @@ class PreferenciasService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_claveOnboarding, true);
     } catch (_) {}
+  }
+
+  static const _claveNombre = 'ucb_perfil_nombre';
+  static const _claveContacto = 'ucb_perfil_contacto';
+
+  static Future<({String nombre, String contacto})> cargarPerfil() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return (
+        nombre: prefs.getString(_claveNombre) ?? '',
+        contacto: prefs.getString(_claveContacto) ?? '',
+      );
+    } catch (_) {
+      return (nombre: '', contacto: '');
+    }
+  }
+
+  static Future<bool> guardarPerfil(String nombre, String contacto) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final a = await prefs.setString(_claveNombre, nombre);
+      final b = await prefs.setString(_claveContacto, contacto);
+      return a && b;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<bool> guardarTema(ThemeMode modo) async {

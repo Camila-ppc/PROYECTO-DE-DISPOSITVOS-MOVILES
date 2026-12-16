@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/item.dart';
-import 'alertas_provider.dart';
-import 'reportes_provider.dart';
-import 'servicios_provider.dart';
-import 'sincronizacion_provider.dart';
+import 'package:ucb_perdidos/models/item.dart';
+import 'package:ucb_perdidos/providers/alertas_provider.dart';
+import 'package:ucb_perdidos/providers/reportes_provider.dart';
+import 'package:ucb_perdidos/providers/servicios_provider.dart';
+import 'package:ucb_perdidos/providers/sincronizacion_provider.dart';
 
 class ParCoincidencia {
   final Item perdido;
@@ -26,8 +26,9 @@ final coincidenciasProvider = Provider<List<ParCoincidencia>>((ref) {
       pares.add(ParCoincidencia(p, e, c));
     }
   }
-  pares
-      .sort((a, b) => b.coincidencia.puntaje.compareTo(a.coincidencia.puntaje));
+  pares.sort(
+    (a, b) => b.coincidencia.puntaje.compareTo(a.coincidencia.puntaje),
+  );
   return List.unmodifiable(pares);
 });
 
@@ -46,8 +47,9 @@ final relacionadasProvider =
   return List.unmodifiable(lista);
 });
 
-final busquedasProvider =
-    NotifierProvider<Busquedas, Set<String>>(Busquedas.new);
+final busquedasProvider = NotifierProvider<Busquedas, Set<String>>(
+  Busquedas.new,
+);
 
 class Busquedas extends Notifier<Set<String>> {
   @override
@@ -85,21 +87,27 @@ class Busquedas extends Notifier<Set<String>> {
         final lista = validas.values.toList()
           ..sort((a, b) => b.puntaje.compareTo(a.puntaje));
         mejor = lista.first;
-        items[id] = actual.copyWith(coincidencias: [
-          ...lista,
-          ...actual.coincidencias.where((c) => !validas.containsKey(c.itemId)),
-        ]);
+        items[id] = actual.copyWith(
+          coincidencias: [
+            ...lista,
+            ...actual.coincidencias.where(
+              (c) => !validas.containsKey(c.itemId),
+            ),
+          ],
+        );
         for (final c in lista) {
           final otro = items[c.itemId]!;
-          items[otro.id] = otro.copyWith(coincidencias: [
-            ...otro.coincidencias.where((x) => x.itemId != id),
-            Coincidencia(itemId: id, puntaje: c.puntaje, motivo: c.motivo),
-          ]);
+          items[otro.id] = otro.copyWith(
+            coincidencias: [
+              ...otro.coincidencias.where((x) => x.itemId != id),
+              Coincidencia(itemId: id, puntaje: c.puntaje, motivo: c.motivo),
+            ],
+          );
         }
         return datos.copyWith(
-            items: items.values.toList(),
-            alertas:
-                agregarAvisos(datos.alertas, actual, lista.take(1), items));
+          items: items.values.toList(),
+          alertas: agregarAvisos(datos.alertas, actual, lista.take(1), items),
+        );
       }, conservarSiFalla: true);
       return mejor;
     } catch (_) {

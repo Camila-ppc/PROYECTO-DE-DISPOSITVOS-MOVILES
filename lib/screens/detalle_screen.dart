@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
+import '../widgets/perfil/dialogo_datos.dart';
+import '../providers/perfil_provider.dart';
 import '../models/tiempo.dart';
 import '../providers/reportes_provider.dart';
 import '../providers/coincidencias_provider.dart';
@@ -16,47 +18,30 @@ class DetalleScreen extends ConsumerWidget {
   const DetalleScreen({super.key, required this.itemId});
 
   Future<void> _reclamar(BuildContext context, WidgetRef ref, Item it) async {
-    var texto = '';
-    final tienePregunta = it.pregunta != null && it.pregunta!.isNotEmpty;
-
-    final respuesta = await showDialog<String>(
+    final perfil = await ref.read(perfilProvider.future);
+    if (!context.mounted) return;
+    final datos = await showDialog<Datos>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Verificar que es tuyo'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(tienePregunta
-                ? it.pregunta!
-                : 'Este objeto no tiene pregunta de verificación.'),
-            if (tienePregunta) ...[
-              const SizedBox(height: 12),
-              TextField(
-                onChanged: (valor) => texto = valor,
-                decoration: const InputDecoration(labelText: 'Tu respuesta'),
-              ),
-            ],
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, texto),
-            child: const Text('Verificar'),
-          ),
-        ],
+      builder: (_) => DialogoDatos(
+        titulo: 'Verificar que es tuyo',
+        boton: 'Verificar',
+        pregunta: (it.pregunta ?? '').isEmpty ? null : it.pregunta,
+        nombre: perfil.nombre,
+        contacto: perfil.contacto,
       ),
     );
-    if (respuesta == null || !context.mounted) return;
-    final resultado =
-        await ref.read(reclamoProvider(itemId).notifier).verificar(respuesta);
+    if (datos == null || !context.mounted) return;
+    final resultado = await ref
+        .read(reclamoProvider(itemId).notifier)
+        .verificar(datos.respuesta, por: '${datos.nombre} · ${datos.contacto}');
     if (!context.mounted) return;
+    final quedan = maxIntentos - (ref.read(intentosProvider)[itemId] ?? 0);
     final mensaje = switch (resultado) {
       ResultadoReclamo.verificado => '✅ Verificado, objeto reclamado',
-      ResultadoReclamo.incorrecto => '❌ Respuesta incorrecta',
+      ResultadoReclamo.incorrecto =>
+        '❌ Respuesta incorrecta. Intentos restantes: $quedan',
+      ResultadoReclamo.bloqueado =>
+        'Superaste los $maxIntentos intentos para este objeto.',
       ResultadoReclamo.fallo => 'No se pudo guardar el reclamo. Reintenta.',
     };
     ScaffoldMessenger.of(context)
@@ -70,26 +55,28 @@ class DetalleScreen extends ConsumerWidget {
     for (final c in ref.watch(relacionadasProvider(itemId))) {
       final otro = ref.watch(reporteProvider(c.itemId));
       if (otro == null) continue;
-      filas.add(Entrada(
-        indice: n++,
-        child: Tarjeta(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ReporteComparado(item: otro),
-              const SizedBox(height: 8),
-              PistaCoincidencia(coincidencia: c),
-              TextButton(
-                onPressed: () => Navigator.push(
-                  context,
-                  rutaSuave(DetalleScreen(itemId: otro.id)),
+      filas.add(
+        Entrada(
+          indice: n++,
+          child: Tarjeta(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ReporteComparado(item: otro),
+                const SizedBox(height: 8),
+                PistaCoincidencia(coincidencia: c),
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    rutaSuave(DetalleScreen(itemId: otro.id)),
+                  ),
+                  child: const Text('Abrir reporte'),
                 ),
-                child: const Text('Abrir reporte'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ));
+      );
     }
     if (filas.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -101,11 +88,13 @@ class DetalleScreen extends ConsumerWidget {
             Icon(Icons.auto_awesome, size: 18, color: cs.primary),
             const SizedBox(width: 6),
             Expanded(
-              child: Text('Posibles coincidencias',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.bold)),
+              child: Text(
+                'Posibles coincidencias',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
@@ -129,7 +118,11 @@ class DetalleScreen extends ConsumerWidget {
         children: [
           Entrada(
             child: ItemImagen(
-                item: it, width: double.infinity, height: 240, radius: 24),
+              item: it,
+              width: double.infinity,
+              height: 240,
+              radius: 24,
+            ),
           ),
           const SizedBox(height: 14),
           Entrada(
@@ -159,8 +152,10 @@ class DetalleScreen extends ConsumerWidget {
                     Icon(Icons.text_fields, color: cs.primary),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text('Texto en la foto: ${it.textoOcr}',
-                          style: Theme.of(context).textTheme.bodySmall),
+                      child: Text(
+                        'Texto en la foto: ${it.textoOcr}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
                   ],
                 ),
@@ -189,6 +184,29 @@ class DetalleScreen extends ConsumerWidget {
               ),
             ),
           ),
+          if (it.autorNombre.isNotEmpty || it.reclamadoPor.isNotEmpty)
+            Tarjeta(
+              child: Column(
+                children: [
+                  if (it.autorNombre.isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.person_outline),
+                      title: SelectableText(
+                        '${it.autorNombre} · ${it.autorContacto}',
+                      ),
+                      subtitle: const Text('Publicado por'),
+                    ),
+                  if (it.reclamadoPor.isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.verified_user_outlined),
+                      title: SelectableText(it.reclamadoPor),
+                      subtitle: const Text('Reclamado por'),
+                    ),
+                ],
+              ),
+            ),
           if (it.encontrado && !it.reclamado) ...[
             const SizedBox(height: 6),
             Entrada(
@@ -202,10 +220,12 @@ class DetalleScreen extends ConsumerWidget {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2))
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
                       : const Icon(Icons.verified_user),
-                  label:
-                      Text(verificando ? 'Verificando…' : 'Es mío, reclamar'),
+                  label: Text(
+                    verificando ? 'Verificando…' : 'Es mío, reclamar',
+                  ),
                 ),
               ),
             ),

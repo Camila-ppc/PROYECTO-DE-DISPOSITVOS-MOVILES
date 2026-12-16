@@ -12,8 +12,11 @@ class Coincidencia {
     this.motivo = '',
   });
 
-  Map<String, dynamic> toJson() =>
-      {'itemId': itemId, 'puntaje': puntaje, 'motivo': motivo};
+  Map<String, dynamic> toJson() => {
+        'itemId': itemId,
+        'puntaje': puntaje,
+        'motivo': motivo,
+      };
 
   factory Coincidencia.fromJson(Map<String, dynamic> j) => Coincidencia(
         itemId: j['itemId'].toString(),
@@ -36,6 +39,9 @@ class Item {
   final String categoria;
   final String autorId; // celular que lo publicó (avisos entre celulares)
   final bool reclamado;
+  final String autorNombre; // quién publicó
+  final String autorContacto; // celular o correo de quien publicó
+  final String reclamadoPor; // nombre y contacto de quien reclamó
   final List<Coincidencia> coincidencias;
 
   Item({
@@ -51,11 +57,15 @@ class Item {
     this.categoria = 'Otros',
     this.autorId = '',
     this.reclamado = false,
+    this.autorNombre = '',
+    this.autorContacto = '',
+    this.reclamadoPor = '',
     List<Coincidencia>? coincidencias,
     DateTime? fecha,
   })  : fecha = fecha ?? DateTime.now(),
-        coincidencias =
-            List.unmodifiable(coincidencias ?? const <Coincidencia>[]);
+        coincidencias = List.unmodifiable(
+          coincidencias ?? const <Coincidencia>[],
+        );
 
   // Distingue entre conservar un campo opcional y borrarlo con null.
   static const _conservar = Object();
@@ -74,6 +84,9 @@ class Item {
     String? categoria,
     String? autorId,
     bool? reclamado,
+    String? autorNombre,
+    String? autorContacto,
+    String? reclamadoPor,
     List<Coincidencia>? coincidencias,
   }) =>
       Item(
@@ -96,6 +109,9 @@ class Item {
         categoria: categoria ?? this.categoria,
         autorId: autorId ?? this.autorId,
         reclamado: reclamado ?? this.reclamado,
+        autorNombre: autorNombre ?? this.autorNombre,
+        autorContacto: autorContacto ?? this.autorContacto,
+        reclamadoPor: reclamadoPor ?? this.reclamadoPor,
         coincidencias: coincidencias ?? this.coincidencias,
       );
 
@@ -113,6 +129,9 @@ class Item {
         'categoria': categoria,
         'autorId': autorId,
         'reclamado': reclamado,
+        'autorNombre': autorNombre,
+        'autorContacto': autorContacto,
+        'reclamadoPor': reclamadoPor,
         'coincidencias': [for (final c in coincidencias) c.toJson()],
       };
 
@@ -130,6 +149,9 @@ class Item {
         categoria: categoriaValida(j['categoria'] as String?),
         autorId: (j['autorId'] ?? '').toString(),
         reclamado: j['reclamado'] == true,
+        autorNombre: (j['autorNombre'] ?? '').toString(),
+        autorContacto: (j['autorContacto'] ?? '').toString(),
+        reclamadoPor: (j['reclamadoPor'] ?? '').toString(),
         coincidencias: [
           for (final c in (j['coincidencias'] as List? ?? const []))
             Coincidencia.fromJson(c as Map<String, dynamic>),

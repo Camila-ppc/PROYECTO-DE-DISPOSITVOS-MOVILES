@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
-import '../models/categorias.dart';
+import 'package:ucb_perdidos/models/categorias.dart';
 
 /// Error legible para mostrar al usuario (sin detalles técnicos).
 class IaException implements Exception {
@@ -21,8 +21,10 @@ class IaException implements Exception {
 ///   flutter run --dart-define=GEMINI_API_KEY=tu_clave
 class IaService {
   static const String _apiKey = String.fromEnvironment('GEMINI_API_KEY');
-  static const String modelo = String.fromEnvironment('GEMINI_MODEL',
-      defaultValue: 'gemini-3.5-flash-lite');
+  static const String modelo = String.fromEnvironment(
+    'GEMINI_MODEL',
+    defaultValue: 'gemini-3.5-flash-lite',
+  );
 
   /// Se puede reemplazar en los tests por un cliente falso.
   static http.Client cliente = http.Client();
@@ -31,8 +33,10 @@ class IaService {
   static String? claveParaPruebas;
 
   static const _openAI = String.fromEnvironment('OPENAI_API_KEY');
-  static const modeloOpenAI =
-      String.fromEnvironment('OPENAI_MODEL', defaultValue: 'gpt-4o-mini');
+  static const modeloOpenAI = String.fromEnvironment(
+    'OPENAI_MODEL',
+    defaultValue: 'gpt-4o-mini',
+  );
   static String? openAIParaPruebas;
 
   // Se respeta la configuración original si hay dos proveedores disponibles.
@@ -43,7 +47,8 @@ class IaService {
   static bool get disponible => _gemini.isNotEmpty || _usarOpenAI;
 
   static Uri get _url => Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent');
+        'https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent',
+      );
 
   static final String _instrucciones =
       'Eres el asistente de una app de objetos perdidos de una universidad. '
@@ -109,7 +114,7 @@ class IaService {
                       'type': 'image_url',
                       'image_url': {'url': 'data:$mime;base64,$imagen'},
                     },
-                ]
+                ],
               },
             ],
             'response_format': {'type': 'json_object'},
@@ -118,8 +123,8 @@ class IaService {
         : {
             'systemInstruction': {
               'parts': [
-                {'text': sistema}
-              ]
+                {'text': sistema},
+              ],
             },
             'contents': [
               {
@@ -130,7 +135,7 @@ class IaService {
                     {
                       'inlineData': {'mimeType': mime, 'data': imagen},
                     },
-                ]
+                ],
               },
             ],
             'generationConfig': {
@@ -170,7 +175,8 @@ class IaService {
     if (!openAI) return extraerTexto(respuesta.statusCode, contenido);
     if (respuesta.statusCode != 200) {
       throw IaException(
-          'OpenAI respondió con error (${respuesta.statusCode}).');
+        'OpenAI respondió con error (${respuesta.statusCode}).',
+      );
     }
     try {
       return jsonDecode(contenido)['choices'][0]['message']['content']
@@ -191,11 +197,13 @@ class IaService {
       if (_gemini.isNotEmpty) detalle = detalle.replaceAll(_gemini, '[oculto]');
       if (detalle.length > 160) detalle = '${detalle.substring(0, 160)}...';
       throw IaException(
-          'Gemini rechazó la consulta ($codigo). $detalle'.trim());
+        'Gemini rechazó la consulta ($codigo). $detalle'.trim(),
+      );
     }
     if (codigo == 429) {
       throw const IaException(
-          'Gemini rechazó la consulta (límite de uso alcanzado). Espera un momento.');
+        'Gemini rechazó la consulta (límite de uso alcanzado). Espera un momento.',
+      );
     }
     if (codigo != 200) {
       throw IaException('La IA respondió con error ($codigo).');

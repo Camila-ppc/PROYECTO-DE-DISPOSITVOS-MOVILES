@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../services/preferencias_service.dart';
+import 'package:ucb_perdidos/services/preferencias_service.dart';
 
 final temaProvider = AsyncNotifierProvider<Tema, ThemeMode>(Tema.new);
 

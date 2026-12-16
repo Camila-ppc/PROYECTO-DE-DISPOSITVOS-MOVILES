@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'providers/onboarding_provider.dart';
-import 'providers/tema_provider.dart';
-import 'screens/home_screen.dart';
-import 'screens/onboarding_screen.dart';
-import 'theme/app_theme.dart';
+import 'package:ucb_perdidos/providers/onboarding_provider.dart';
+import 'package:ucb_perdidos/providers/tema_provider.dart';
+import 'package:ucb_perdidos/features/inicio/home_screen.dart';
+import 'package:ucb_perdidos/features/onboarding/onboarding_screen.dart';
+import 'package:ucb_perdidos/core/theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();

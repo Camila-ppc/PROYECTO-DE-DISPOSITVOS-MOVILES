@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../services/preferencias_service.dart';
+import 'package:ucb_perdidos/services/preferencias_service.dart';
 
-final onboardingVistoProvider =
-    AsyncNotifierProvider<TutorialVisto, bool>(TutorialVisto.new);
+final onboardingVistoProvider = AsyncNotifierProvider<TutorialVisto, bool>(
+  TutorialVisto.new,
+);
 
 class TutorialVisto extends AsyncNotifier<bool> {
   @override
@@ -14,8 +15,9 @@ class TutorialVisto extends AsyncNotifier<bool> {
   }
 }
 
-final onboardingProvider =
-    NotifierProvider.autoDispose<Onboarding, int>(Onboarding.new);
+final onboardingProvider = NotifierProvider.autoDispose<Onboarding, int>(
+  Onboarding.new,
+);
 
 class Onboarding extends Notifier<int> {
   @override

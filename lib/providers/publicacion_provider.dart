@@ -6,29 +6,31 @@ import 'package:image_picker/image_picker.dart';
 import '../models/categorias.dart';
 import '../models/item.dart';
 import 'ocr_provider.dart';
+import 'perfil_provider.dart';
 import 'reportes_provider.dart';
 import 'servicios_provider.dart';
 
 enum ErrorCampo { tipo, titulo, pregunta, respuesta }
 
 class Borrador {
-  const Borrador(
-      {required this.id,
-      this.paso = 0,
-      this.encontrado,
-      this.categoria,
-      this.titulo = '',
-      this.descripcion = '',
-      this.lugar = '',
-      this.pregunta = '',
-      this.respuesta = '',
-      this.mostrarError = false,
-      this.iaIntentada = false,
-      this.cargandoIa = false,
-      this.estadoIa,
-      this.guardando = false,
-      this.errorGuardado,
-      this.publicado = false});
+  const Borrador({
+    required this.id,
+    this.paso = 0,
+    this.encontrado,
+    this.categoria,
+    this.titulo = '',
+    this.descripcion = '',
+    this.lugar = '',
+    this.pregunta = '',
+    this.respuesta = '',
+    this.mostrarError = false,
+    this.iaIntentada = false,
+    this.cargandoIa = false,
+    this.estadoIa,
+    this.guardando = false,
+    this.errorGuardado,
+    this.publicado = false,
+  });
 
   final String id;
   final int paso;
@@ -51,24 +53,25 @@ class Borrador {
     return null;
   }
 
-  Borrador copyWith(
-          {int? paso,
-          bool? encontrado,
-          String? categoria,
-          String? titulo,
-          String? descripcion,
-          String? lugar,
-          String? pregunta,
-          String? respuesta,
-          bool? mostrarError,
-          bool? iaIntentada,
-          bool? cargandoIa,
-          String? estadoIa,
-          bool? guardando,
-          String? errorGuardado,
-          bool? publicado,
-          bool limpiarIa = false,
-          bool limpiarError = false}) =>
+  Borrador copyWith({
+    int? paso,
+    bool? encontrado,
+    String? categoria,
+    String? titulo,
+    String? descripcion,
+    String? lugar,
+    String? pregunta,
+    String? respuesta,
+    bool? mostrarError,
+    bool? iaIntentada,
+    bool? cargandoIa,
+    String? estadoIa,
+    bool? guardando,
+    String? errorGuardado,
+    bool? publicado,
+    bool limpiarIa = false,
+    bool limpiarError = false,
+  }) =>
       Borrador(
         id: id,
         paso: paso ?? this.paso,
@@ -90,8 +93,9 @@ class Borrador {
       );
 }
 
-final publicacionProvider =
-    NotifierProvider.autoDispose<Publicacion, Borrador>(Publicacion.new);
+final publicacionProvider = NotifierProvider.autoDispose<Publicacion, Borrador>(
+  Publicacion.new,
+);
 final fotoPublicacionProvider = ocrProvider(FlujoOcr.publicacion);
 
 class Publicacion extends Notifier<Borrador> {
@@ -103,30 +107,35 @@ class Publicacion extends Notifier<Borrador> {
     return Borrador(id: DateTime.now().microsecondsSinceEpoch.toString());
   }
 
-  void editar(
-      {bool? encontrado,
-      String? categoria,
-      String? titulo,
-      String? descripcion,
-      String? lugar,
-      String? pregunta,
-      String? respuesta}) {
+  void editar({
+    bool? encontrado,
+    String? categoria,
+    String? titulo,
+    String? descripcion,
+    String? lugar,
+    String? pregunta,
+    String? respuesta,
+  }) {
     if (state.guardando || state.publicado) return;
     state = state.copyWith(
-        encontrado: encontrado,
-        categoria: categoria,
-        titulo: titulo,
-        descripcion: descripcion,
-        lugar: lugar,
-        pregunta: pregunta,
-        respuesta: respuesta,
-        mostrarError: encontrado != null || titulo != null ? false : null);
+      encontrado: encontrado,
+      categoria: categoria,
+      titulo: titulo,
+      descripcion: descripcion,
+      lugar: lugar,
+      pregunta: pregunta,
+      respuesta: respuesta,
+      mostrarError: encontrado != null || titulo != null ? false : null,
+    );
   }
 
   void _reiniciarFoto() {
     _rutaGuardada = null;
-    state =
-        state.copyWith(iaIntentada: false, cargandoIa: false, limpiarIa: true);
+    state = state.copyWith(
+      iaIntentada: false,
+      cargandoIa: false,
+      limpiarIa: true,
+    );
   }
 
   Future<void> tomarFoto(ImageSource fuente) async {
@@ -156,13 +165,18 @@ class Publicacion extends Notifier<Borrador> {
         identical(ref.read(fotoPublicacionProvider).foto, foto) &&
         !state.guardando &&
         !state.publicado;
-    state =
-        state.copyWith(iaIntentada: true, cargandoIa: true, limpiarIa: true);
+    state = state.copyWith(
+      iaIntentada: true,
+      cargandoIa: true,
+      limpiarIa: true,
+    );
     try {
       final texto = await ref.read(fotoPublicacionProvider.notifier).resultado;
       if (!vigente()) return;
-      final datos =
-          await ref.read(describirFotoProvider)(foto, textoOcr: texto);
+      final datos = await ref.read(describirFotoProvider)(
+        foto,
+        textoOcr: texto,
+      );
       if (!vigente()) return;
       state = state.copyWith(
         titulo: state.titulo.trim().isEmpty ? datos['titulo'] : null,
@@ -177,9 +191,10 @@ class Publicacion extends Notifier<Borrador> {
     } catch (_) {
       if (vigente()) {
         state = state.copyWith(
-            cargandoIa: false,
-            estadoIa:
-                '$nombre no pudo analizar la foto. Completá los datos a mano o volvé a intentar.');
+          cargandoIa: false,
+          estadoIa:
+              '$nombre no pudo analizar la foto. Completá los datos a mano o volvé a intentar.',
+        );
       }
     }
   }
@@ -210,18 +225,23 @@ class Publicacion extends Notifier<Borrador> {
       _ir(state.paso + 1);
       return null;
     }
-    state =
-        state.copyWith(guardando: true, cargandoIa: false, limpiarError: true);
+    state = state.copyWith(
+      guardando: true,
+      cargandoIa: false,
+      limpiarError: true,
+    );
     final borrador = state;
     try {
-      _rutaGuardada ??= await ref
-          .read(guardarFotoProvider)(ref.read(fotoPublicacionProvider).foto);
+      _rutaGuardada ??= await ref.read(guardarFotoProvider)(
+        ref.read(fotoPublicacionProvider).foto,
+      );
     } catch (_) {
       if (ref.mounted) {
         state = state.copyWith(
-            guardando: false,
-            errorGuardado:
-                'No se pudo guardar la foto. Reintentá o volvé al paso 1 para cambiarla o quitarla.');
+          guardando: false,
+          errorGuardado:
+              'No se pudo guardar la foto. Reintentá o volvé al paso 1 para cambiarla o quitarla.',
+        );
       }
       return null;
     }
@@ -231,7 +251,11 @@ class Publicacion extends Notifier<Borrador> {
       if (!ref.mounted) return null;
       final autor = await ref.read(autorProvider.future);
       if (!ref.mounted) return null;
+      final perfil = await ref.read(perfilProvider.future);
+      if (!ref.mounted) return null;
       final item = Item(
+        autorNombre: perfil.nombre,
+        autorContacto: perfil.contacto,
         autorId: autor,
         id: borrador.id,
         titulo: borrador.titulo.trim(),
@@ -257,9 +281,10 @@ class Publicacion extends Notifier<Borrador> {
     }
     if (ref.mounted) {
       state = state.copyWith(
-          guardando: false,
-          errorGuardado:
-              'No se pudo guardar el reporte. Tus datos siguen aquí. Volvé a intentar.');
+        guardando: false,
+        errorGuardado:
+            'No se pudo guardar el reporte. Tus datos siguen aquí. Volvé a intentar.',
+      );
     }
     return null;
   }

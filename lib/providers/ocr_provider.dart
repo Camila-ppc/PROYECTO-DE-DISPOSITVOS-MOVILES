@@ -3,17 +3,18 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'servicios_provider.dart';
+import 'package:ucb_perdidos/providers/servicios_provider.dart';
 
 enum FlujoOcr { publicacion, independiente }
 
 class EstadoOcr {
-  const EstadoOcr(
-      {this.foto,
-      this.texto = '',
-      this.eligiendo = false,
-      this.leyendo = false,
-      this.mensaje});
+  const EstadoOcr({
+    this.foto,
+    this.texto = '',
+    this.eligiendo = false,
+    this.leyendo = false,
+    this.mensaje,
+  });
   final XFile? foto;
   final String texto;
   final bool eligiendo;
@@ -37,14 +38,17 @@ class Ocr extends Notifier<EstadoOcr> {
   Future<bool> seleccionar(ImageSource origen) async {
     if (state.eligiendo || (!_publicacion && state.leyendo)) return false;
     state = EstadoOcr(
-        foto: state.foto,
-        texto: state.texto,
-        leyendo: state.leyendo,
-        eligiendo: true);
+      foto: state.foto,
+      texto: state.texto,
+      leyendo: state.leyendo,
+      eligiendo: true,
+    );
     String? error;
     try {
-      final foto =
-          await ref.read(elegirFotoProvider)(origen, publicacion: _publicacion);
+      final foto = await ref.read(elegirFotoProvider)(
+        origen,
+        publicacion: _publicacion,
+      );
       if (!ref.mounted || foto == null) return false;
       _lectura = null;
       state = EstadoOcr(foto: foto);
@@ -69,10 +73,11 @@ class Ocr extends Notifier<EstadoOcr> {
     } finally {
       if (ref.mounted && state.eligiendo) {
         state = EstadoOcr(
-            foto: state.foto,
-            texto: state.texto,
-            leyendo: state.leyendo,
-            mensaje: error);
+          foto: state.foto,
+          texto: state.texto,
+          leyendo: state.leyendo,
+          mensaje: error,
+        );
       }
     }
     return false;
@@ -114,10 +119,11 @@ class Ocr extends Notifier<EstadoOcr> {
     }
     if (ref.mounted && identical(state.foto, foto)) {
       state = EstadoOcr(
-          foto: foto,
-          texto: texto,
-          mensaje: mensaje,
-          eligiendo: state.eligiendo);
+        foto: foto,
+        texto: texto,
+        mensaje: mensaje,
+        eligiendo: state.eligiendo,
+      );
     }
     return texto;
   }

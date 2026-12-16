@@ -12,7 +12,8 @@ enum EstadoNube { local, conectando, sincronizado, errorDescarga, pendiente }
 
 final sincronizacionProvider =
     NotifierProvider.autoDispose<Sincronizacion, EstadoNube>(
-        Sincronizacion.new);
+  Sincronizacion.new,
+);
 
 class Sincronizacion extends Notifier<EstadoNube> {
   final _subido = <String, String>{};
@@ -21,8 +22,10 @@ class Sincronizacion extends Notifier<EstadoNube> {
   @override
   EstadoNube build() {
     if (!ref.watch(nubeActivaProvider)) return EstadoNube.local;
-    final timer =
-        Timer.periodic(const Duration(seconds: 5), (_) => sincronizar());
+    final timer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => sincronizar(),
+    );
     ref.onDispose(timer.cancel);
     // Tanto la primera carga como las escrituras locales despiertan la nube.
     ref.listen(reportesProvider, (anterior, actual) {
@@ -100,8 +103,12 @@ class Sincronizacion extends Notifier<EstadoNube> {
     }
   }
 
-  DatosGuardados _mezclar(DatosGuardados datos, List<Item> remotos,
-      Map<String, String> firmas, String autor) {
+  DatosGuardados _mezclar(
+    DatosGuardados datos,
+    List<Item> remotos,
+    Map<String, String> firmas,
+    String autor,
+  ) {
     final items = {for (final i in datos.items) i.id: i};
     final propios = <Item>[];
     var cambio = false;
@@ -127,6 +134,9 @@ class Sincronizacion extends Notifier<EstadoNube> {
         }
         items[id] = local.copyWith(
           reclamado: local.reclamado || remoto.reclamado,
+          reclamadoPor: local.reclamadoPor.isNotEmpty
+              ? local.reclamadoPor
+              : remoto.reclamadoPor,
           coincidencias: [...local.coincidencias, ...adicionales],
         );
       }
@@ -139,10 +149,11 @@ class Sincronizacion extends Notifier<EstadoNube> {
       final nuevo = items[previo.id]!;
       final conocidas = previo.coincidencias.map((c) => c.itemId).toSet();
       avisos = agregarAvisos(
-          avisos,
-          nuevo,
-          nuevo.coincidencias.where((c) => !conocidas.contains(c.itemId)),
-          items);
+        avisos,
+        nuevo,
+        nuevo.coincidencias.where((c) => !conocidas.contains(c.itemId)),
+        items,
+      );
     }
     return datos.copyWith(
       items: items.values.toList()..sort((a, b) => b.fecha.compareTo(a.fecha)),
